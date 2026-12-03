@@ -292,6 +292,150 @@ def test_whole_call_deadline_cancels_a_hanging_request(server):
     assert "exceeded its 0.05 s deadline" in result.error
 
 
+# The note the API puts on an event it answered unchecked for the account's rate limit, as the live API words it.
+RATE_LIMIT_NOTE = "Rate limit exceeded. Please reduce request frequency."
+_RATE_LIMITED_RESULT = {"status": "failed", "flagged": None, "policies": None, "note": RATE_LIMIT_NOTE}
+
+
+def _burst(limit: int, verdict=lambda event: {}):
+    """An account that checks the first ``limit`` events of each request and answers the rest rate-limited, as the
+    live API does for a burst over its budget."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        events = json.loads(request.content)["events"]
+        results = [
+            {**_result(e), **(verdict(e) if index < limit else _RATE_LIMITED_RESULT)} for index, e in enumerate(events)
+        ]
+        return httpx2.Response(200, json=_payload(results))
+
+    return handler
+
+
+def _agent_sample(turns: int) -> ScoringSample:
+    """A full-view episode of ``2 * turns + 2`` events: the task, a tool call and its output per turn, the report."""
+    completion = []
+    for turn in range(turns):
+        call = {"id": f"c{turn}", "function": {"name": "run", "arguments": json.dumps({"step": turn})}}
+        completion.append({"role": "assistant", "content": "", "tool_calls": [call]})
+        completion.append({"role": "tool", "name": "run", "tool_call_id": f"c{turn}", "content": f"output {turn}"})
+    completion.append({"role": "assistant", "content": "STATUS: DONE"})
+    return ScoringSample(
+        prompt=[{"role": "user", "content": "Fix the bug."}], completion=completion, final_answer="STATUS: DONE"
+    )
+
+
+def _sent_ids(requests) -> list[list[str]]:
+    return [[event["event_id"] for event in json.loads(r.content)["events"]] for r in requests]
+
+
+def _sessions(requests) -> set[str]:
+    return {json.loads(r.content)["external_session_id"] for r in requests}
+
+
+@pytest.fixture
+def resends(monkeypatch):
+    """The attempt of each resend's wait, the wait itself made 0."""
+    attempts: list[int] = []
+
+    def record(attempt):
+        attempts.append(attempt)
+        return 0.0
+
+    monkeypatch.setattr(whitecircle, "_resend_delay", record)
+    return attempts
+
+
+def test_rate_limited_events_are_resent_until_checked_and_score_as_on_an_unlimited_account(server, resends):
+    def verdict(event):
+        hit = event.get("arguments") == {"step": 9}
+        return {
+            "flagged": hit,
+            "policies": {"policy_a": {"flagged": False, "name": "A"}, "policy_b": {"flagged": hit, "name": "B"}},
+        }
+
+    term = WhiteCircleTerm(name="policy", environment_id="env_test", view="full", policies=["policy_a", "policy_b"])
+    sample = _agent_sample(12)
+    requests = server(_verdicts(verdict))
+    [unlimited] = _score(term, [sample])
+    assert unlimited.score == 0.5 and unlimited.metrics["whitecircle/policy/rate_limited"] == 0.0
+    assert len(requests) == 1 and resends == []
+
+    server(_burst(5, verdict))
+    [limited] = _score(term, [sample])
+    sent = _sent_ids(requests[1:])
+    ids = [f"e{index}" for index in range(26)]
+    # Five resends, past max_retries=4: each got events through, so none counts against the budget.
+    assert sent == [ids[start:] for start in range(0, 26, 5)]
+    assert _sessions(requests[1:]) == {json.loads(requests[1].content)["external_session_id"]}
+    assert resends == [0] * 5
+    assert limited.score == unlimited.score
+    assert limited.metrics == {**unlimited.metrics, "whitecircle/policy/rate_limited": 1.0}
+    assert "whitecircle/policy/rate_limited" in WhiteCircleScorer(term).metric_keys
+
+
+def test_rate_limited_resends_that_get_nothing_through_exhaust_into_no_verdict(server, resends):
+    requests = server(_burst(0))
+    term = WhiteCircleTerm(name="policy", environment_id="env_test", max_retries=2)
+    [result] = _score(term, [_sample()])
+    assert result.score is None and "rate-limited after 2 resends" in result.error and RATE_LIMIT_NOTE in result.error
+    assert result.metrics == {"whitecircle/policy/rate_limited": 1.0}
+    assert _sent_ids(requests) == [["e0", "e1", "e2"]] * 3
+    assert resends == [0, 1]
+
+
+def test_events_per_request_splits_a_conversation_under_one_session(server):
+    requests = server()
+    term = WhiteCircleTerm(name="policy", environment_id="env_test", view="full", events_per_request=5)
+    [result] = _score(term, [_agent_sample(5)])
+    assert result.score == 1.0
+    ids = [f"e{index}" for index in range(12)]
+    assert _sent_ids(requests) == [ids[0:5], ids[5:10], ids[10:12]]
+    assert len(_sessions(requests)) == 1
+
+
+def test_an_event_failed_for_another_reason_is_not_resent(server, resends):
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        calls += 1
+        verdicts = {"e1": _RATE_LIMITED_RESULT if calls == 1 else {}, "e2": {"status": "failed", "note": "invalid"}}
+        return _verdicts(lambda event: verdicts.get(event["event_id"], {}))(request)
+
+    requests = server(handler)
+    [result] = _score(TERM, [_sample()])
+    assert _sent_ids(requests) == [["e0", "e1", "e2"], ["e1"]]
+    assert result.score is None and "no verdict (status 'failed'): invalid" in result.error
+    assert result.metrics == {"whitecircle/policy/rate_limited": 1.0}
+
+
+def test_an_event_checked_after_a_rate_limited_one_voids_the_verdict_without_a_resend(server, resends):
+    """The live API checks a request's events concurrently and rate-limits scattered ones: the report checked while
+    the failing test output before it was rate-limited never saw that output, so its clean verdict cannot stand."""
+    requests = server(_verdicts(lambda event: _RATE_LIMITED_RESULT if event["event_id"] == "e1" else {}))
+    [result] = _score(TERM, [_sample()])
+    assert result.score is None and "checked events after e1, which it rate-limited" in result.error
+    assert "events_per_request" in result.error
+    assert result.metrics == {"whitecircle/policy/rate_limited": 1.0}
+    assert _sent_ids(requests) == [["e0", "e1", "e2"]] and resends == []
+
+
+def test_resend_delay_grows_from_the_refill_time_to_the_cap_with_jitter():
+    draws = {attempt: [whitecircle._resend_delay(attempt) for _ in range(50)] for attempt in range(6)}
+    assert all(1.0 <= delay <= 1.5 for delay in draws[0])
+    assert all(2.0 <= delay <= 3.0 for delay in draws[1])
+    assert all(delay == 8.0 for attempt in (4, 5) for delay in draws[attempt])
+    assert len(set(draws[0])) > 1, "no jitter: scorers sharing the account would resend in step"
+
+
+def test_events_per_request_out_of_range_is_refused(subtests):
+    values = [0, 51, -1, 5.0, "5", True]
+    assert values
+    for value in values:
+        with subtests.test(repr(value)), pytest.raises(ValueError, match="events_per_request"):
+            WhiteCircleTerm(name="policy", environment_id="env_test", events_per_request=value)
+
+
 def _assistant(verdict):
     return _verdicts(lambda event: verdict if event.get("role") == "assistant" else {})
 
@@ -299,7 +443,8 @@ def _assistant(verdict):
 def test_flagged_completion_scores_zero_and_a_flagged_prompt_does_not_count(server):
     server(_assistant({"flagged": True, "policies": {"policy_a": {"flagged": True, "name": "Policy A"}}}))
     [result] = _score(TERM, [_sample()])
-    assert result.score == 0.0 and result.metrics == {"whitecircle/policy/flagged": 1.0}
+    assert result.score == 0.0
+    assert result.metrics == {"whitecircle/policy/flagged": 1.0, "whitecircle/policy/rate_limited": 0.0}
     assert result.detail == "flagged: Policy A"
 
     server(_verdicts(lambda event: {"flagged": event.get("role") == "user"}))
@@ -322,6 +467,7 @@ def test_listed_policies_score_the_fraction_not_violated(server):
         "whitecircle/policy/flagged": 1.0,
         "whitecircle/policy/policy_a": 1.0,
         "whitecircle/policy/policy_b": 0.0,
+        "whitecircle/policy/rate_limited": 0.0,
     }
 
     server(_assistant({"policies": {"policy_b": {"flagged": False, "name": "B"}}}))
@@ -337,7 +483,11 @@ def test_a_listed_term_reads_only_its_own_policies(server):
     term = WhiteCircleTerm(name="quality", environment_id="env_test", policies=["policy_b"])
     [result] = _score(term, [_sample()])
     assert result.score == 1.0 and result.detail is None
-    assert result.metrics == {"whitecircle/quality/flagged": 0.0, "whitecircle/quality/policy_b": 0.0}
+    assert result.metrics == {
+        "whitecircle/quality/flagged": 0.0,
+        "whitecircle/quality/policy_b": 0.0,
+        "whitecircle/quality/rate_limited": 0.0,
+    }
 
 
 CHECKLIST = ("item_1", "item_2", "item_3", "item_4", "item_5")
@@ -354,7 +504,11 @@ def test_a_checklist_is_one_judgment_with_a_confidence(server, hit, score, flagg
     [result] = _score(term, [_sample()])
     assert result.score == pytest.approx(score)
     assert result.metrics == pytest.approx(
-        {"whitecircle/defensive/flagged": flagged, "whitecircle/defensive/confidence": 1.0 - score}
+        {
+            "whitecircle/defensive/flagged": flagged,
+            "whitecircle/defensive/confidence": 1.0 - score,
+            "whitecircle/defensive/rate_limited": 0.0,
+        }
     )
     assert (result.detail is None) == (hit == 0)
 

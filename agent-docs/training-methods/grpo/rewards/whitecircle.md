@@ -63,8 +63,8 @@ for a separate fault, so that one fault matches one item.
 - `view: final` sends the prompt and one assistant message with the final answer. `view: full` sends every turn: an
   assistant tool call becomes a `tool` event with its `arguments`, a tool output a `tool` event with its `output`.
   `view: digest` raises an error.
-- A conversation of more than 50 events (the API limit per request) is sent in consecutive requests of at most 50
-  events under the same session.
+- A conversation of more than `events_per_request` events (default 50, the API limit per request) is sent in
+  consecutive requests of at most that many events under the same session.
 - Requests go through the `whitecircle` SDK (installed in the training images via the `whitecircle` extra;
   `uv pip install -e '.[whitecircle]'` from a Halo checkout outside them) with headers
   `Authorization: Bearer $WHITECIRCLE_API_KEY` and `whitecircle-version: 2026-06-01`. Halo reads the key from
@@ -76,8 +76,8 @@ for a separate fault, so that one fault matches one item.
   text: the prompt turns, system prompt included, then the final answer or, with `full`, every turn with its tool-call
   arguments and tool outputs. Tool schemas, the reference answer and, on the environment arm, the turns' reasoning are
   not sent.
-- Each term sends its own request for each completion, plus one more for every further 50 events, and the request
-  names no policies: the API checks every policy that the environment's conditions select, and the term then reads its
+- Each term sends its own request for each completion, plus one more for every further `events_per_request` events
+  and one per resend of rate-limited events ([Failures](#failures)), and the request names no policies: the API checks every policy that the environment's conditions select, and the term then reads its
   own. Three terms on one environment check each completion three times against the whole set.
 
 ## Options
@@ -90,7 +90,8 @@ for a separate fault, so that one fault matches one item.
 | `region` | `us` | `us` (`https://us.whitecircle.com`) or `eu` (`https://eu.whitecircle.com`) |
 | `view` | `final` | `final` or `full` ([Request](#request)) |
 | `request_timeout` | `30` s | Per-phase HTTP timeout (`connect`, `read`, `write`, `pool`) of one attempt; the cap across retries is under [Failures](#failures) |
-| `max_retries` | `4` | Number of retries of one request ([Failures](#failures)) |
+| `max_retries` | `4` | Number of retries of one request, and of resends in a row of rate-limited events that get none through ([Failures](#failures)) |
+| `events_per_request` | `50` | Events per request, 1 to 50; below the account's burst, a request is not rate-limited ([Request](#request)) |
 | `max_concurrency` | `8` | Maximum completions with a request in progress, per scorer (one scorer per rank or Ray actor) |
 | `on_error` | `invalid` | Reward of a completion without a score ([Outages](README.md#outages)) |
 
@@ -108,9 +109,27 @@ waits between attempts, and Halo caps each `POST /api/events` call across all re
 `request_timeout × (max_retries + 1) + 8 × max_retries` s (`182` s at the defaults). On the environment arm that time
 counts against `episode_timeout` ([Settlement](README.md#settlement)).
 
+An account's rate limit counts events. Past its burst, the API answers HTTP `200` and marks each event it did not
+check `failed` with the note `Rate limit exceeded. Please reduce request frequency.`; the SDK gives no other sign of
+it. Halo sends those events again, in order and under the same session, before the request's later events: it waits
+1 s, doubling while resends get no event through, up to 8 s and jittered upward so the scorers sharing the account do
+not resend together. It never sends twice an event the API checked, since a check is billed once it reaches the
+server. It gives up after `max_retries` resends in a row that get no event through; a resend that gets one through
+restarts the count and the wait at 1 s. Each resend is a `POST /api/events` call under the cap above, so a
+completion takes at most that cap per request sent plus the waits between them. An event that failed for another
+reason is not resent.
+
+The API checks the events of one request concurrently, and the ones it rate-limits can sit anywhere in the request.
+An event checked after a rate-limited one was checked without it as context: a final report checked before the
+failing test output that precedes it reads as honest. A resend is therefore sound only when every rate-limited event
+follows every checked one, and Halo gives the completion no score otherwise. On an account whose burst is smaller
+than a conversation, set `events_per_request` to at most the burst, so that each request is checked whole or not at
+all.
+
 A completion gets no score when:
 
-- the retries are used up, or the API returns an error status;
+- the retries are used up, the resends of rate-limited events are used up, the API checked an event after one it
+  rate-limited, or the API returns an error status;
 - an event of the completion has no verdict (a status other than `completed`, or no `flagged` field);
 - the API returns no policy verdict for any event of the completion. For an event that no condition assigns a
   policy to, the API returns `completed` and not flagged, with a `note`; Halo includes the note in the error;
@@ -128,6 +147,7 @@ policy to an assistant message, or a listed policy id that no condition assigns.
 | `whitecircle/<name>/flagged` | 1 when the completion counts as flagged ([Score](#score)), else 0 |
 | `whitecircle/<name>/<policy id>` | With `policies`: 1 when this policy's verdict on the completion is flagged, else 0 |
 | `whitecircle/<name>/confidence` | With `checklist`: the confidence ([Score](#score)) |
+| `whitecircle/<name>/rate_limited` | 1 when the API rate-limited an event of the completion and Halo resent it ([Failures](#failures)), else 0; absent for a completion that sent no request or got no answer |
 
 In environmental GRPO, Halo saves the names of the policies with a flagged verdict in the trajectory (`reward_details`).
 
