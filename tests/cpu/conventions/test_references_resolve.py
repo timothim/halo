@@ -55,6 +55,8 @@ _NOT_REFERENCES = {
     },
     # A page the release check plants in its scratch copy of the docs.
     "tests/cpu/config/test_release_version_in_sync.py": {"human-docs/planted.md"},
+    # The visible-test file of a generated task's workspace.
+    "halo/environments/tasks/coding/lucide/task_generation.py": {"tests/test_events.py"},
 }
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
