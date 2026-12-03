@@ -3,12 +3,12 @@
 The image holds Halo at ``/workspace`` as an editable install and carries no tests. The job replaces that copy with
 the files git tracks here, plus the untracked files git does not ignore, then runs the command from ``/workspace``.
 Nothing git ignores is shipped, so a ``.env`` stays on your machine: pass keys as Modal secrets. The Volume
-``halo-runs`` is mounted at ``/mnt/halo`` and holds the Hub cache; write checkpoints and logs there to keep them.
+``halo-runs`` is mounted at ``/vol/halo`` and holds the Hub cache; write checkpoints and logs there to keep them.
 
     modal run scripts/cloud/modal_checkout.py --command "ruff check . && pytest -m cpu tests/cpu/conventions"
     modal run scripts/cloud/modal_checkout.py --gpu H100:2 --secrets huggingface-secret \\
         --command "halo launch sft examples/sft/qwen3/qwen3-4b-ultrachat-lora.yaml -n 2 \\
-                   --output_dir=/mnt/halo/checkpoints/qwen3-4b-lora --report_to=none"
+                   --output_dir=/vol/halo/checkpoints/qwen3-4b-lora --report_to=none"
 
 The exit status is the command's. ``--gpu`` takes any Hopper GPU string Modal knows (``H100``, ``H200:8``); without it
 the job runs on CPU. ``--secrets`` is a comma-separated list of Modal secret names.
@@ -23,7 +23,7 @@ import modal
 IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 CHECKOUT_MOUNT = "/checkout"
 HALO_ROOT = "/workspace"
-VOLUME_MOUNT = "/mnt/halo"
+VOLUME_MOUNT = "/vol/halo"
 
 
 def _shipped_paths(repo_root: Path) -> frozenset[Path]:
