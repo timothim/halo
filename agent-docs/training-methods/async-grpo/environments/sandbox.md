@@ -156,7 +156,7 @@ A new sandbox starts without the open sessions' directories. A session that had 
 
 **Cleanup**
 
-`close()` and an `atexit` hook terminate the sandbox. If the process is killed, Modal's idle timeout removes it after 5 minutes.
+`close()` and an `atexit` hook terminate the sandbox. If the process is killed, Modal's idle timeout removes it after `idle_timeout`, 5 minutes by default.
 
 **Options** (`sandbox_options`)
 
@@ -167,6 +167,7 @@ A new sandbox starts without the open sessions' directories. A session that had 
 | `cpu` / `memory_mb` | 4 / 8192 | What the sandbox reserves |
 | `max_concurrency` | `int(cpu)`, at least 1 | Runs executing at once; `memory_mb` must hold that many at the larger memory limit |
 | `sandbox_timeout` | 86400 s | Sandbox lifetime (Modal's maximum); runs in flight when it ends are `error` |
+| `idle_timeout` | 300 s | Modal ends a sandbox that no run has reached for this long. Raise it where every episode in flight may wait longer than that on its model, as with a slow hosted endpoint |
 | `memory_limit_mb`, `compile_timeout`, `compile_memory_limit_mb` | `local`'s | [Limits](#limits) |
 
 The code is in `halo/environments/sandbox/modal_sandbox.py`. What runs inside the sandbox is `halo/environments/sandbox/program_runner.py` on the working-directory code `local` uses, `halo/environments/sandbox/workspace.py`.

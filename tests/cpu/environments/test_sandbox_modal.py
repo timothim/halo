@@ -717,6 +717,14 @@ def test_sandbox_reserves_cpu_memory_and_reclaims_itself(modal):
     executor.close()
 
 
+def test_idle_timeout_is_an_option(modal):
+    """An eval against a slow hosted endpoint leaves the sandbox unused for longer than the default."""
+    executor = ModalSandbox(idle_timeout=1800)
+    executor.run("print(1)")
+    assert modal.sandboxes[-1].kwargs["idle_timeout"] == 1800
+    executor.close()
+
+
 def test_memory_must_hold_every_concurrent_run(modal):
     with pytest.raises(ValueError, match="max_concurrency=4"):
         ModalSandbox(cpu=4.0, memory_mb=4096)

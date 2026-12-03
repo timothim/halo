@@ -106,6 +106,7 @@ class ModalSandbox(SandboxExecutor):
         memory_mb: int = 8192,
         max_concurrency: int | None = None,
         sandbox_timeout: int = MAX_LIFETIME_SECONDS,
+        idle_timeout: int = IDLE_TIMEOUT_SECONDS,
         memory_limit_mb: int = SANDBOX_DEFAULT_MEMORY_MB,
         compile_timeout: float = SANDBOX_DEFAULT_COMPILE_TIMEOUT,
         compile_memory_limit_mb: int = SANDBOX_DEFAULT_COMPILE_MEMORY_MB,
@@ -126,6 +127,7 @@ class ModalSandbox(SandboxExecutor):
         self.cpu = cpu
         self.memory_mb = memory_mb
         self.sandbox_timeout = sandbox_timeout
+        self.idle_timeout = idle_timeout
         self.limits = ProgramLimits(
             memory_limit_mb=memory_limit_mb,
             compile_timeout=compile_timeout,
@@ -229,7 +231,7 @@ class ModalSandbox(SandboxExecutor):
                         cpu=self.cpu,
                         memory=self.memory_mb,
                         timeout=self.sandbox_timeout,
-                        idle_timeout=IDLE_TIMEOUT_SECONDS,
+                        idle_timeout=self.idle_timeout,
                         block_network=True,
                         workdir=WORKSPACE,
                     )
