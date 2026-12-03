@@ -29,8 +29,10 @@ LANGUAGES: dict[str, LanguageSpec] = {
         name="python",
         source_name="main.py",
         # -s -E (not -I) drops user site-packages / PYTHON* env but keeps the script's dir on sys.path
-        # so a session can import workspace modules written on earlier turns.
-        run_argv=(INTERPRETER_PLACEHOLDER, "-s", "-E", "main.py"),
+        # so a session can import workspace modules written on earlier turns. -B writes no bytecode cache:
+        # Python trusts one on its source's size and whole-second mtime, so a module rewritten within the
+        # second would run as its old code.
+        run_argv=(INTERPRETER_PLACEHOLDER, "-s", "-E", "-B", "main.py"),
         aliases=("py", "python3"),
     ),
     "bash": LanguageSpec(

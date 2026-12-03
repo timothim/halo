@@ -353,7 +353,7 @@ Frequent faults bias the batch: the episodes that call the sandbox most drop mos
 
 | Language | Aliases | Compile | Run |
 |---|---|---|---|
-| `python` | `py`, `python3` | — | The backend's interpreter, `-s -E`; the working dir stays on `sys.path` |
+| `python` | `py`, `python3` | — | The backend's interpreter, `-s -E -B`; the working dir stays on `sys.path`, and no bytecode cache is written, so a module rewritten between two runs always runs as written |
 | `bash` | `sh`, `shell` | — | `bash main.sh` from the working dir |
 | `cpp` | `c++`, `cxx`, `cc` | `g++ -O2 -pipe -std=c++17` | `./main` |
 | `c` | — | `gcc -O2 -pipe -std=c11` | `./main` |

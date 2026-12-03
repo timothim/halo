@@ -42,10 +42,12 @@ class Limits:
 
 
 def build_program_env(workdir: str) -> dict[str, str]:
-    """A program's environment but ``PATH``, which each backend takes from the host the program runs on."""
+    """A program's environment but ``PATH``, which each backend takes from the host the program runs on. A Python the
+    program starts itself (a shell command) writes no bytecode cache either, as the ``python`` language's ``-B``."""
     return {
         "HOME": workdir,
         "TMPDIR": workdir,
+        "PYTHONDONTWRITEBYTECODE": "1",
         "LANG": os.environ.get("LANG", "C.UTF-8"),
         "LC_ALL": os.environ.get("LC_ALL", "C.UTF-8"),
         **_SINGLE_THREADED_MATH_ENV,
