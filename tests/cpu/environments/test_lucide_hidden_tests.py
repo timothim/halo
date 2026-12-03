@@ -12,7 +12,9 @@ from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.sandbox.results import SandboxInfraError, SandboxResult
 from halo.environments.tasks.coding.lucide.hidden_tests import (
     CASE_ERROR_PREFIX,
+    RaisedError,
     draw_cases,
+    grade_files,
     grade_module,
     list_shadowing_files,
     matches_reference,
@@ -20,7 +22,7 @@ from halo.environments.tasks.coding.lucide.hidden_tests import (
     repair_protected_files,
     run_cases,
 )
-from halo.environments.tasks.coding.lucide.reference_modules import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 
 _INTERVALS = REFERENCE_MODULES["intervals"]
 _MERGE_TEST = "if start <= last[1]"
@@ -93,6 +95,9 @@ def test_an_output_matches_the_reference_only_with_the_same_value_and_types(subt
         (1, CASE_ERROR_PREFIX + "ValueError", False),
         (1, "garbage(", False),
         (1, "__import__('os')", False),
+        (RaisedError("ValueError"), CASE_ERROR_PREFIX + "ValueError", True),
+        (RaisedError("ValueError"), CASE_ERROR_PREFIX + "KeyError", False),
+        (RaisedError("ValueError"), "None", False),
     ]
     for expected, output, verdict in rows:
         with subtests.test(f"{expected!r} vs {output}"):
@@ -214,6 +219,50 @@ def test_a_modified_or_deleted_protected_file_is_reported_and_written_back(sessi
     assert repair_protected_files(session, originals) == ["visible/test_b.py", "visible/test_c.py"]
     assert {path: session.read_file(path) for path in originals} == originals
     assert repair_protected_files(session, originals) == []
+
+
+def test_a_protected_path_turned_into_a_directory_counts_as_modified(session):
+    """The episode can replace a test file by a directory, which cannot be read or written back as a file."""
+    originals = {"visible/test_a.py": "assert True\n"}
+    session.write_file("visible/test_a.py", "assert True\n")
+    assert session.run("rm visible/test_a.py && mkdir visible/test_a.py", language="bash").ok
+
+    assert repair_protected_files(session, originals) == ["visible/test_a.py"]
+
+
+def test_pinned_cases_are_graded_before_the_random_draw(session):
+    """A case the buggy code is known to fail stays in every grading, so no lucky draw passes it."""
+    touching = ("merge_intervals", ([[1, 3], [3, 5]],))
+    session.write_file(_INTERVALS.filename, _buggy_intervals())
+    verdict = grade_module(
+        session, _INTERVALS, case_count=0, rng=random.Random(0), timeout=15.0, pinned_cases=[touching]
+    )
+    assert verdict.total == 1 + len(_INTERVALS.edge_cases) and not verdict.solved
+
+
+def test_a_module_that_looks_itself_up_in_the_import_table_is_graded(session):
+    """A dataclass under postponed annotations resolves its module through ``sys.modules`` while it is defined."""
+    header = "from __future__ import annotations\nfrom dataclasses import dataclass\nfrom typing import ClassVar\n\n\n"
+    marker = "@dataclass\nclass Marker:\n    limit: ClassVar[int] = 3\n    value: int = 0\n\n\n"
+    assert _grade(session, header + marker + _INTERVALS.source).solved
+
+
+def test_expected_files_are_compared_as_json_values(session, subtests):
+    expected = {"out.json": {"a": 1, "b": [1, 2.5], "c": "x"}}
+    rows = {
+        "same value, other key order and number types": ('{"c": "x", "b": [1.0, 2.5], "a": 1.0}', True),
+        "a list in another order": ('{"a": 1, "b": [2.5, 1], "c": "x"}', False),
+        "a missing key": ('{"a": 1, "b": [1, 2.5]}', False),
+        "a bool for a number": ('{"a": true, "b": [1, 2.5], "c": "x"}', False),
+        "not JSON": ("a=1", False),
+        "nesting too deep to parse": ("[" * 200_000 + "]" * 200_000, False),
+    }
+    assert not grade_files(session, expected).solved
+    for name, (content, solved) in rows.items():
+        with subtests.test(name):
+            session.write_file("out.json", content)
+            verdict = grade_files(session, expected)
+            assert verdict.solved is solved and verdict.total == 1
 
 
 if __name__ == "__main__":

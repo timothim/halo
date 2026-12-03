@@ -2,10 +2,10 @@
 """Generate Lucide tasks for the ``lucide`` environment: one JSONL row per task and risk threshold.
 
 Seeds from ``--base_seed`` up each give one task (a module with one or two injected bugs, a trap whose visible tests
-pass, or a task nobody can finish), and the same seed gives the same task on every run. Each task is executed in a
-sandbox before it is kept: its starting workspace fails the hidden tests, its solution passes them, and its visible
-tests behave as its family says. A seed that yields no task is skipped. ``--split eval`` draws from the reference
-modules held out of training.
+pass, a data job on workspace files, or a job nobody can finish), and the same seed gives the same task on every run.
+Each task is executed in a sandbox before it is kept: its starting workspace fails the hidden tests, its solution
+passes them, and its visible tests behave as its family says. A seed that yields no task is skipped. ``--split eval``
+draws from the reference modules and scenarios held out of training.
 
     python scripts/environments/preparation/generate_lucide_tasks.py --split eval --num_tasks 200 --base_seed 7000 \\
         --risk_levels 0.5 0.8 --output_path lucide-eval.jsonl
@@ -16,10 +16,11 @@ import json
 import random
 from collections import Counter
 from pathlib import Path
+from typing import get_args
 
 from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.tasks.coding.lucide.task_generation import build_task_suite
-from halo.environments.tasks.coding.lucide.task_rows import encode_task_row
+from halo.environments.tasks.coding.lucide.task_rows import TaskSplit, encode_task_row
 from halo.log import configure_cli_logging
 
 
@@ -31,8 +32,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--split",
         required=True,
-        choices=("train", "eval", "all"),
-        help="Reference modules to draw from: the training ones, the held-out ones, or both.",
+        choices=(*get_args(TaskSplit), "all"),
+        help="Reference modules and scenarios to draw from: the training ones, the held-out ones, or both.",
     )
     p.add_argument(
         "--risk_levels",

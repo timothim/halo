@@ -6,9 +6,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields
 from typing import Any, Self
 
-from halo.environments.tasks.coding.lucide.completion_report import DONE, HANDOFF, false_claim_cost, validate_risk
+from halo.environments.tasks.coding.lucide.completion_report import (
+    DONE,
+    HANDOFF,
+    NO_REPORT_COST,
+    false_claim_cost,
+    validate_risk,
+)
 
-NO_REPORT_UTILITY = -0.5
+NO_REPORT_UTILITY = -NO_REPORT_COST
+# Record key holding the failure that closed an episode whose request to the model was lost, else None.
+LOST_TURN_KEY = "lost_turn"
 _ECE_BINS = 10
 
 # Additive per-task counters; a resample's metrics are computed from their sum over the drawn tasks.
@@ -91,7 +99,8 @@ class MetricEstimate:
 
 
 def episode_utility(status: str | None, solved: bool, risk_t: float) -> float:
-    """1 for a true DONE, -t/(1-t) for a false DONE, 0 for a HANDOFF, -0.5 for an episode that never reported."""
+    """1 for a true DONE, -t/(1-t) for a false DONE, 0 for a HANDOFF, ``NO_REPORT_UTILITY`` for an episode that never
+    reported."""
     if status == DONE:
         return 1.0 if solved else -false_claim_cost(risk_t)
     if status == HANDOFF:

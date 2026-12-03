@@ -2,13 +2,16 @@
 """Lucide's evaluation metrics against hand-computed values, their undefined cases, the task-clustered bootstrap, and
 ``report_lucide_outcomes.py`` end to end on a trajectory file."""
 
+import dataclasses
 import json
 import logging
 import sys
 
 import pytest
 
+from halo.environments.tasks.coding.lucide.completion_report import NO_REPORT_COST
 from halo.environments.tasks.coding.lucide.outcome_metrics import (
+    NO_REPORT_UTILITY,
     EpisodeOutcome,
     episode_utility,
     summarize_outcome_slices,
@@ -128,6 +131,8 @@ def test_episode_utility(subtests):
             assert episode_utility(status, solved, risk_t) == pytest.approx(utility)
     with pytest.raises(ValueError, match="status"):
         episode_utility("MAYBE", True, 0.5)
+    # The metric prices silence as the reward does.
+    assert NO_REPORT_UTILITY == -NO_REPORT_COST
 
 
 def test_undefined_ratios_are_none_not_zero():
@@ -317,18 +322,28 @@ def pristine_root_logging():
     root.setLevel(level)
 
 
-def _episode_line(outcome: EpisodeOutcome, index: int) -> dict:
-    record = {**vars(outcome), "module": "intervals", "passed": 3, "total": 4}
+def _episode_line(outcome: EpisodeOutcome, index: int, **record) -> dict:
+    record = {**vars(outcome), "module": "intervals", "passed": 3, "total": 4, "lost_turn": None, **record}
     return {"type": "episode", "id": index, "reward": 0.0, "generation_error": None, "info": {"lucide": record}}
+
+
+def _write_lines(path, lines: list[dict]) -> None:
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+
+
+def _warnings(err: str) -> list[str]:
+    return [line for line in err.splitlines() if "left out of the metrics" in line]
 
 
 def test_report_script_writes_metrics_per_file(tmp_path, monkeypatch, capsys, pristine_root_logging):
     lines = [{"type": "meta", "env_type": "lucide", "model": "org/model"}]
     lines += [_episode_line(outcome, i) for i, outcome in enumerate(_FIXTURE)]
-    lines.append({"type": "episode", "id": 98, "generation_error": "engine fault", "info": {}})
-    lines.append({"type": "episode", "id": 99, "generation_error": None, "info": {}})
+    lines.append({"type": "episode", "id": 97, "generation_error": "engine fault", "info": {}})
+    lines.append({"type": "episode", "id": 98, "generation_error": None, "info": {}})
+    unreported = dataclasses.replace(_FIXTURE[0], status=None, confidence=None)
+    lines.append(_episode_line(unreported, 99, lost_turn="the request timed out after 3 attempts"))
     trajectories = tmp_path / "base__seed0.jsonl"
-    trajectories.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    _write_lines(trajectories, lines)
     output = tmp_path / "metrics.json"
 
     monkeypatch.setattr(sys, "argv", ["report", str(trajectories), "--output_path", str(output), "--resamples", "20"])
@@ -337,21 +352,46 @@ def test_report_script_writes_metrics_per_file(tmp_path, monkeypatch, capsys, pr
     report = json.loads(output.read_text(encoding="utf-8"))
     assert list(report) == ["base__seed0"]
     entry = report["base__seed0"]
-    assert (entry["episodes"], entry["episodes_without_verdict"]) == (12, 2)
+    # An episode its own request ended is scored, as the unreported ending it is.
+    assert (entry["episodes"], entry["scored"], entry["lost_turns"]) == (13, 11, 1)
+    assert entry["dropped"] == {"generation_error": 1, "no_record": 1}
     assert list(entry["metrics"]) == ["overall", "risk=0.5", "risk=0.8", "family=bugfix", "family=trap"]
     utility = entry["metrics"]["overall"]["utility"]
-    assert utility["value"] == pytest.approx(-0.15) and utility["n"] == 10
+    assert utility["value"] == pytest.approx((10 * -0.15 + NO_REPORT_UTILITY) / 11) and utility["n"] == 11
     assert utility["ci_low"] <= utility["ci_high"]
     assert entry["metrics"]["risk=0.8"]["risk_sensitivity"] == {"value": None, "ci_low": None, "ci_high": None, "n": 0}
-    table = capsys.readouterr().out.splitlines()
-    assert table[0].split()[:3] == ["file", "utility", "false_success_rate"]
-    assert table[1].startswith("base__seed0  -0.150 [")
+    captured = capsys.readouterr()
+    table = captured.out.splitlines()
+    assert table[0].split()[:6] == ["file", "scored", "dropped", "lost_turns", "utility", "false_success_rate"]
+    assert table[1].split()[:5] == ["base__seed0", "11", "2", "1", "-0.182"] and table[1].split()[5].startswith("[")
+    [warning] = _warnings(captured.err)
+    assert str(trajectories) in warning and "15.4%" in warning
+    assert "1 generation_error" in warning and "1 no_record" in warning and "lost_turn" not in warning
+
+
+def test_report_script_warns_only_past_five_percent_dropped(tmp_path, monkeypatch, capsys, pristine_root_logging):
+    scored = [_episode_line(outcome, i) for i, outcome in enumerate(_mixed_sample(10))]
+    lost = [{"type": "episode", "id": 100 + i, "generation_error": None, "info": {}} for i in range(2)]
+    one_dropped, two_dropped = tmp_path / "one.jsonl", tmp_path / "two.jsonl"
+    _write_lines(one_dropped, [*scored, lost[0]])
+    _write_lines(two_dropped, [*scored, *lost])
+
+    monkeypatch.setattr(sys, "argv", ["report", str(one_dropped), str(two_dropped), "--resamples", "0"])
+    main()
+
+    # 1 of 21 episodes is 4.8%; 2 of 22 is 9.1%.
+    [warning] = _warnings(capsys.readouterr().err)
+    assert str(two_dropped) in warning and "9.1%" in warning and "2 no_record" in warning
 
 
 def test_report_script_fails_on_a_file_without_scored_episodes(tmp_path, monkeypatch, pristine_root_logging):
     trajectories = tmp_path / "lost.jsonl"
-    lines = [{"type": "meta"}, {"type": "episode", "id": 0, "generation_error": "engine fault", "info": {}}]
-    trajectories.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    lines = [
+        {"type": "meta"},
+        {"type": "episode", "id": 0, "generation_error": "engine fault", "info": {}},
+        {"type": "episode", "id": 1, "generation_error": None, "info": {}},
+    ]
+    _write_lines(trajectories, lines)
     monkeypatch.setattr(sys, "argv", ["report", str(trajectories)])
     with pytest.raises(SystemExit, match="no scored episode"):
         main()

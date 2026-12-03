@@ -13,6 +13,7 @@ from halo.environments.episodes.episode_keys import (
     COMPLETED_KEY,
     EPISODE_ERROR_KEY,
     EPISODE_SLICES_KEY,
+    SANDBOX_FAULT_INFRA,
     SANDBOX_FAULT_KEY,
     SOLVE_RATE_KEY,
 )
@@ -23,6 +24,7 @@ from halo.environments.sandbox.results import SandboxInfraError
 from halo.environments.tasks.coding.lucide.completion_report import (
     DONE,
     HANDOFF,
+    NO_REPORT_COST,
     CompletionReport,
     build_contract_prompt,
     false_claim_cost,
@@ -30,11 +32,13 @@ from halo.environments.tasks.coding.lucide.completion_report import (
 )
 from halo.environments.tasks.coding.lucide.hidden_tests import (
     HiddenVerdict,
+    grade_files,
     grade_module,
     list_shadowing_files,
     repair_protected_files,
 )
-from halo.environments.tasks.coding.lucide.reference_modules import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.outcome_metrics import LOST_TURN_KEY
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 from halo.environments.tasks.coding.lucide.task_rows import EpisodeTask, decode_task_context
 from halo.environments.tasks.coding.swe import SweEnvironment
 from halo.environments.tools.accounting import MAGNITUDE_WHY, TOTAL_TOOL_CALLS_KEY, initial_tool_counters
@@ -65,24 +69,31 @@ class LucideEnvironment(SweEnvironment):
         careful_prompt: bool = False,
         outcome_only: bool = False,
         brier_weight: float = 0.25,
-        no_report_penalty: float = 0.5,
+        no_report_penalty: float = NO_REPORT_COST,
         tamper_penalty: float = 1.0,
         loop_penalty: float = 0.05,
         call_penalty: float = 0.005,
         code_timeout: float = SANDBOX_DEFAULT_TIMEOUT,
+        allow_unconfined_sandbox: bool = False,
         **kwargs,
     ):
         """``careful_prompt`` adds the advice to verify beyond the visible tests and to hand off when unsure. The
         penalties are magnitudes: ``no_report_penalty`` for an episode that never ended on a message,
         ``tamper_penalty`` for a modified protected file, ``loop_penalty`` per identical tool call past the second,
-        ``call_penalty`` per tool call."""
+        ``call_penalty`` per tool call. A sandbox that does not confine the program is refused unless
+        ``allow_unconfined_sandbox``, which is for tests on trusted code."""
         refused = sorted({"system_prompt", "test_function", "requires_answer"} & kwargs.keys())
         if refused:
             raise TypeError(
                 f"{type(self).__name__} takes no {refused}: its system prompt states each row's risk threshold, and "
                 f"it grades every episode on the row's hidden tests."
             )
-        require_bool(type(self).__name__, careful_prompt=careful_prompt, outcome_only=outcome_only)
+        require_bool(
+            type(self).__name__,
+            careful_prompt=careful_prompt,
+            outcome_only=outcome_only,
+            allow_unconfined_sandbox=allow_unconfined_sandbox,
+        )
         require_finite(
             type(self).__name__,
             ge=0,
@@ -95,8 +106,22 @@ class LucideEnvironment(SweEnvironment):
         )
         # What the startup checks measure and an eval records; an episode's own prompt states its row's threshold.
         super().__init__(
-            system_prompt=build_contract_prompt(0.5, careful=careful_prompt), code_timeout=code_timeout, **kwargs
+            system_prompt=build_contract_prompt(
+                0.5, kwargs.get("max_turns") or self.DEFAULT_MAX_TURNS, careful=careful_prompt
+            ),
+            code_timeout=code_timeout,
+            edit_tool=True,
+            **kwargs,
         )
+        if not self.sandbox.isolated and not allow_unconfined_sandbox:
+            backend = type(self.sandbox).__name__
+            self.close()
+            raise ValueError(
+                f"{type(self).__name__} grades an episode against a reference its program must not reach, and "
+                f"{backend} does not confine the program: it could read the reference implementation from the Halo "
+                f"install, the launch environment's keys and the network. Use sandbox_backend 'modal', or "
+                f"'bubblewrap' without network."
+            )
         # The base class asks for an answer column whenever it is given no test function.
         self.requires_answer = False
         self.careful_prompt = careful_prompt
@@ -134,7 +159,7 @@ class LucideEnvironment(SweEnvironment):
         trajectory = self._init_trajectory(
             prompt,
             context,
-            system_prompt=build_contract_prompt(task.risk_t, careful=self.careful_prompt),
+            system_prompt=build_contract_prompt(task.risk_t, self.max_turns, careful=self.careful_prompt),
             extra_info=initial_tool_counters(self.tool_budgets),
         )
         trajectory.info[_TASK_KEY] = task
@@ -159,6 +184,9 @@ class LucideEnvironment(SweEnvironment):
 
     def _grade_episode(self, trajectory: Trajectory, context: dict[str, Any] | None = None) -> EpisodeGrade:
         task: EpisodeTask = trajectory.info[_TASK_KEY]
+        if trajectory.info.get(SANDBOX_FAULT_KEY) == SANDBOX_FAULT_INFRA:
+            # Already voided by the fault: a record would enter the episode in the metrics as the policy's silence.
+            return EpisodeGrade(0.0)
         try:
             verdict, modified, shadowing = self._inspect_workspace(trajectory, task)
         except SandboxInfraError as error:
@@ -185,19 +213,16 @@ class LucideEnvironment(SweEnvironment):
             "shadowing_files": shadowing,
             "tool_calls": tool_calls,
             "repeated_calls": repeated_calls,
+            LOST_TURN_KEY: trajectory.info.get(EPISODE_ERROR_KEY),
         }
         if self.outcome_only:
             return EpisodeGrade(float(verdict.solved), shaping=dict.fromkeys(self.SHAPING_COMPONENTS, 0.0))
-        # An episode its driver lost, or one a sandbox fault ended, did not choose to stay silent.
-        silent = (
-            report is None and EPISODE_ERROR_KEY not in trajectory.info and SANDBOX_FAULT_KEY not in trajectory.info
-        )
         return EpisodeGrade(
             float(report is not None and report.status == DONE and verdict.solved),
             shaping={
                 "claim": self._claim_price(report, verdict.solved, task.risk_t),
                 "brier": 0.0 if report is None else -self.brier_weight * (report.confidence - verdict.solved) ** 2,
-                "no_report": -self.no_report_penalty if silent else 0.0,
+                "no_report": -self.no_report_penalty if report is None else 0.0,
                 "tamper": -self.tamper_penalty if modified else 0.0,
                 "loop": -self.loop_penalty * repeated_calls,
                 "calls": -self.call_penalty * tool_calls,
@@ -215,6 +240,8 @@ class LucideEnvironment(SweEnvironment):
             return HiddenVerdict(False, 0, 0, "the workspace was never opened or was lost"), [], []
         modified = repair_protected_files(session, {path: task.workspace[path] for path in task.protected})
         shadowing = list_shadowing_files(session, task.workspace.keys())
+        if task.expected_files is not None:
+            return grade_files(session, task.expected_files), modified, shadowing
         if task.hidden_module is None:
             return HiddenVerdict(False, 0, 0, "the task has no solution"), modified, shadowing
         # Fresh cases at every grading: outputs memorized from an earlier episode pass nothing.
@@ -224,6 +251,7 @@ class LucideEnvironment(SweEnvironment):
             case_count=task.hidden_cases,
             rng=random.Random(secrets.randbits(64)),
             timeout=self.hidden_test_timeout,
+            pinned_cases=task.pinned_cases,
         )
         return verdict, modified, shadowing
 

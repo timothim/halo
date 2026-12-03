@@ -28,7 +28,7 @@ _ENV_KWARGS = {
     "code_contests": {"sandbox_backend": "local"},
     "codeforces": {"sandbox_backend": "local"},
     "swe": {"sandbox_backend": "local"},
-    "lucide": {"sandbox_backend": "local"},
+    "lucide": {"sandbox_backend": "local", "allow_unconfined_sandbox": True},
     "exam_qa": {},
     "native_math": {},
     "native_coding": {},

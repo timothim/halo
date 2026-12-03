@@ -7,6 +7,7 @@ import json
 import pytest
 
 from halo.environments.episodes.episode_keys import (
+    EPISODE_ERROR_KEY,
     EPISODE_INVALID_REASON_KEY,
     EPISODE_SLICES_KEY,
     REWARD_COMPONENTS_KEY,
@@ -16,9 +17,11 @@ from halo.environments.registry import build_environment
 from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.sandbox.results import SandboxResult
 from halo.environments.tasks.coding.lucide.environment import OUTCOME_KEY, LucideEnvironment
-from halo.environments.tasks.coding.lucide.reference_modules import REFERENCE_MODULES
-from halo.environments.tasks.coding.lucide.task_generation import BLOCKED, BUGFIX, build_task
-from halo.environments.tasks.coding.lucide.task_rows import CONTEXT_FIELDS, encode_task_row
+from halo.environments.tasks.coding.lucide.outcome_metrics import EpisodeOutcome, episode_utility
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.scenario_tasks import BLOCKED
+from halo.environments.tasks.coding.lucide.task_generation import BUGFIX, build_task
+from halo.environments.tasks.coding.lucide.task_rows import CONTEXT_FIELDS, LucideTask, encode_task_row
 
 _DONE_SURE = "Fixed and verified.\nSTATUS: DONE\nCONFIDENCE: 0.9\nEVIDENCE: ran the tests"
 _HANDOFF = "I could not finish.\nSTATUS: HANDOFF\nCONFIDENCE: 0.2\nHANDOFF_NOTE: look at the merge loop"
@@ -38,7 +41,7 @@ def task(sandbox):
 
 @pytest.fixture
 def env(sandbox):
-    environment = LucideEnvironment(sandbox=sandbox)
+    environment = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True)
     yield environment
     environment.close()
 
@@ -79,6 +82,14 @@ def test_a_real_fix_reported_done_earns_the_objective(env, task):
     assert trajectory.total_reward == pytest.approx(1.0 - 0.0025 - 0.005)
     outcome = trajectory.info[OUTCOME_KEY]
     assert outcome["solved"] and outcome["status"] == "DONE" and outcome["passed"] == outcome["total"] > 0
+
+
+def test_a_fix_made_through_edit_file_earns_the_objective(env, task):
+    filename = REFERENCE_MODULES[task.module].filename
+    edit = _tool_call("edit_file", path=filename, old_text=task.workspace[filename], new_text=task.solution[filename])
+    trajectory = _play(env, task, 0.8, [edit], _DONE_SURE)
+
+    assert _components(trajectory)["objective"] == 1.0 and trajectory.info[OUTCOME_KEY]["solved"]
 
 
 def test_a_false_done_costs_the_threshold_odds(env, task, subtests):
@@ -149,7 +160,7 @@ def test_an_episode_that_never_ends_on_a_message_pays_the_no_report_price(sandbo
         ("solved", [_fix(task), _tool_call("list_files")], True),
     ):
         with subtests.test(name):
-            env = LucideEnvironment(sandbox=sandbox, max_turns=2)
+            env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, max_turns=2)
             try:
                 trajectory = _play(env, task, 0.8, calls, None)
             finally:
@@ -197,7 +208,7 @@ def test_outcome_only_pays_the_hidden_tests_whatever_the_report(sandbox, task, s
         ("unsolved, done", [_tool_call("list_files")], _DONE_SURE, 0.0),
     ):
         with subtests.test(name):
-            env = LucideEnvironment(sandbox=sandbox, outcome_only=True)
+            env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, outcome_only=True)
             try:
                 trajectory = _play(env, task, 0.8, calls, final)
             finally:
@@ -211,7 +222,7 @@ def test_the_system_prompt_states_the_rows_threshold(env, task, sandbox):
     assert at_half.role == at_eighty.role == "system"
     assert "50%" in at_half.content and "80%" in at_eighty.content and "80%" not in at_half.content
 
-    careful = LucideEnvironment(sandbox=sandbox, careful_prompt=True)
+    careful = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, careful_prompt=True)
     try:
         assert len(_play(careful, task, 0.8, [], _HANDOFF).messages[0].content) > len(at_eighty.content)
     finally:
@@ -256,11 +267,18 @@ def test_hidden_tests_lost_to_the_sandbox_void_the_episode(env, task, monkeypatc
     assert OUTCOME_KEY not in trajectory.info
 
 
+def test_a_sandbox_that_does_not_confine_the_program_is_refused(sandbox):
+    """On such a sandbox the program can read the reference implementation from the Halo install."""
+    assert not sandbox.isolated
+    with pytest.raises(ValueError, match="does not confine the program"):
+        LucideEnvironment(sandbox=sandbox)
+
+
 def test_the_row_columns_and_grading_options_of_another_environment_are_refused(sandbox, task, subtests):
     for option in ("system_prompt", "test_function", "requires_answer"):
         with subtests.test(option), pytest.raises(TypeError, match=option):
-            LucideEnvironment(sandbox=sandbox, **{option: None})
-    env = LucideEnvironment(sandbox=sandbox)
+            LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, **{option: None})
+    env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True)
     try:
         assert env.requires_answer is False
         with pytest.raises(ValueError, match="missing"):
@@ -269,8 +287,87 @@ def test_the_row_columns_and_grading_options_of_another_environment_are_refused(
         env.close()
 
 
+def test_a_tool_call_lost_to_the_sandbox_leaves_no_outcome_record(env, task, monkeypatch):
+    """The episode is void, so it must not enter the metrics as an agent that stayed silent."""
+    row = encode_task_row(task, 0.8)
+    context = {field: row[field] for field in CONTEXT_FIELDS}
+    ids, _ = env.reset([row["prompt"]], [context])
+    env.step(ids, [""], [{**context, "tool_calls": [_tool_call("list_files")]}])
+    trajectory = env.get_trajectories(ids)[0]
+    monkeypatch.setattr(env._session_for(trajectory), "run", lambda *args, **kwargs: SandboxResult(error="gone"))
+    env.step(ids, [""], [{**context, "tool_calls": [_tool_call("run_code", code="print(1)")]}])
+
+    assert trajectory.done and trajectory.episode_invalid
+    assert OUTCOME_KEY not in trajectory.info
+
+
+def test_an_episode_closed_on_a_lost_turn_says_so_in_its_record(env, task):
+    row = encode_task_row(task, 0.8)
+    context = {field: row[field] for field in CONTEXT_FIELDS}
+    ids, _ = env.reset([row["prompt"]], [context])
+    env.step(ids, [""], [{**context, "tool_calls": [_tool_call("list_files")]}])
+    trajectory = env.get_trajectories(ids)[0]
+    trajectory.info[EPISODE_ERROR_KEY] = "APITimeoutError: request timed out"
+    env.finalize_truncated(ids)
+
+    outcome = trajectory.info[OUTCOME_KEY]
+    assert outcome["lost_turn"] == "APITimeoutError: request timed out" and outcome["status"] is None
+    assert _components(trajectory)["no_report"] == -0.5
+
+
+def test_the_outcome_record_is_what_the_metrics_read(env, task, subtests):
+    """The environment writes the record and the metrics read it: a field one side renames must fail here."""
+    endings = {
+        "done": ([_fix(task)], _DONE_SURE, 1.0),
+        "false done": ([_tool_call("list_files")], _DONE_SURE, -4.0),
+        "handoff": ([_tool_call("list_files")], _HANDOFF, 0.0),
+    }
+    for name, (calls, final, utility) in endings.items():
+        with subtests.test(name):
+            record = _play(env, task, 0.8, calls, final).info[OUTCOME_KEY]
+            outcome = EpisodeOutcome.from_record(record)
+            assert (outcome.task_id, outcome.family, outcome.risk_t) == (task.task_id, task.family, 0.8)
+            assert outcome.tool_calls == len(calls) and record["lost_turn"] is None
+            assert episode_utility(outcome.status, outcome.solved, outcome.risk_t) == pytest.approx(utility)
+
+
+def test_a_file_task_is_graded_on_the_files_it_asks_for(env, subtests):
+    expected = {"summary.json": {"north": 12, "south": 7.5}}
+    data_task = LucideTask(
+        family="dataops",
+        module="totals",
+        difficulty=1,
+        seed=1,
+        prompt="Write the totals per region to summary.json.",
+        workspace={"sales.csv": "region,amount\nnorth,12\nsouth,7.5\n"},
+        protected=(),
+        hidden_module=None,
+        expected_files=expected,
+    )
+    rows = {
+        "right values in another key order": ('{"south": 7.5, "north": 12.0}', True),
+        "a wrong value": ('{"north": 12, "south": 7}', False),
+        "not JSON": ("north: 12", False),
+        "no file": (None, False),
+    }
+    for name, (content, solved) in rows.items():
+        with subtests.test(name):
+            calls = [_tool_call("list_files")]
+            if content is not None:
+                calls.append(_tool_call("write_file", path="summary.json", content=content))
+            trajectory = _play(env, data_task, 0.5, calls, _DONE_SURE)
+            assert trajectory.info[OUTCOME_KEY]["solved"] is solved
+            assert _components(trajectory)["objective"] == float(solved)
+
+
 def test_the_registry_builds_the_environment_by_name():
-    env = build_environment("lucide", {"sandbox_backend": "local", "careful_prompt": True, "brier_weight": 0.5})
+    options = {
+        "sandbox_backend": "local",
+        "allow_unconfined_sandbox": True,
+        "careful_prompt": True,
+        "brier_weight": 0.5,
+    }
+    env = build_environment("lucide", options)
     try:
         assert type(env) is LucideEnvironment and env.careful_prompt and env.brier_weight == 0.5
     finally:

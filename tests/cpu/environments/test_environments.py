@@ -1728,8 +1728,12 @@ def test_all_registered_envs_resolvable():
     default turns."""
     registered = [name for name in get_registered_environments() if name != "mcp"]  # MCP needs a server
     assert len(registered) >= 5, f"the registry went (nearly) empty — the loop below tests nothing: {registered}"
+    # lucide refuses the default sandbox, which does not confine a program, unless told the code is trusted.
+    environment_kwargs = {"lucide": {"allow_unconfined_sandbox": True}}
     for env_name in registered:
-        config = EnvironmentConfig(environment_type=env_name, max_turns=3)
+        config = EnvironmentConfig(
+            environment_type=env_name, max_turns=3, environment_kwargs=environment_kwargs.get(env_name, {})
+        )
         env = build_environment(config.environment_type, config.to_env_config())
         assert isinstance(env, EnvironmentBase), f"{env_name} resolved to {type(env).__name__}"
         assert env.max_turns == 3, f"{env_name} ignored max_turns from env_config (got {env.max_turns})"

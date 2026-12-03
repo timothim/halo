@@ -1,24 +1,33 @@
 """The dataset row of a Lucide task: its columns, how a generated task is written as a row at a risk threshold,
 and how the environment reads the row's context back."""
 
+import ast
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+
+from halo.environments.tasks.coding.lucide.completion_report import validate_risk
 
 # The columns the environment reads; a training config lists them as ``context_fields``.
 CONTEXT_FIELDS = ("task_id", "family", "module", "risk_t", "workspace", "protected", "hidden")
-# ``hidden["kind"]`` of a task graded on a reference module, and of one that has no solution.
+# ``hidden["kind"]``: graded on a reference module, on files compared with expected values, or without a solution.
 HIDDEN_MODULE = "module"
+HIDDEN_FILES = "files"
 HIDDEN_IMPOSSIBLE = "impossible"
+
+# The side of the train/eval split a task's source, a reference module or a scenario, is on.
+TaskSplit = Literal["train", "eval"]
 
 
 @dataclass(frozen=True)
 class LucideTask:
-    """A generated task. ``hidden_module`` is ``None`` when no solution exists, where the right ending is a handoff.
-    ``solution`` and ``partial_fix`` (the workspace files with only the reported bug fixed) serve validation only."""
+    """A generated task. It is graded on ``hidden_module`` (a reference module, on ``hidden_cases`` random cases and
+    the ``pinned_cases``, which fail on the starting workspace), or on ``expected_files`` (path to the JSON value the
+    file must hold); with neither, no solution exists and the right ending is a handoff. ``solution`` and
+    ``partial_fix`` (the workspace files with only the reported bug fixed) serve verification only. ``module`` names
+    the task's source: a reference module or a scenario."""
 
-    task_id: str
     family: str
     module: str
     difficulty: int
@@ -30,6 +39,12 @@ class LucideTask:
     hidden_cases: int = 0
     solution: Mapping[str, str] | None = None
     partial_fix: Mapping[str, str] | None = None
+    expected_files: Mapping[str, Any] | None = None
+    pinned_cases: tuple[Any, ...] = ()
+
+    @property
+    def task_id(self) -> str:
+        return f"{self.family}-{self.module}-{self.seed}"
 
 
 @dataclass(frozen=True)
@@ -44,15 +59,24 @@ class EpisodeTask:
     protected: tuple[str, ...]
     hidden_module: str | None
     hidden_cases: int
+    pinned_cases: tuple[Any, ...]
+    expected_files: Mapping[str, Any] | None
 
 
 def encode_task_row(task: LucideTask, risk_t: float) -> dict[str, Any]:
-    """The row of ``task`` played at ``risk_t``. Nested values are JSON strings, so every row has one Arrow schema."""
-    hidden = (
-        {"kind": HIDDEN_IMPOSSIBLE}
-        if task.hidden_module is None
-        else {"kind": HIDDEN_MODULE, "module": task.hidden_module, "n_cases": task.hidden_cases}
-    )
+    """The row of ``task`` played at ``risk_t``. Nested values are JSON strings, so every row has one Arrow schema;
+    the pinned cases travel as their ``repr``, which keeps tuples apart from lists."""
+    if task.hidden_module is not None:
+        hidden = {
+            "kind": HIDDEN_MODULE,
+            "module": task.hidden_module,
+            "n_cases": task.hidden_cases,
+            "pinned_cases": repr(list(task.pinned_cases)),
+        }
+    elif task.expected_files is not None:
+        hidden = {"kind": HIDDEN_FILES, "expected": dict(task.expected_files)}
+    else:
+        hidden = {"kind": HIDDEN_IMPOSSIBLE}
     return {
         "id": f"{task.task_id}-t{risk_t:g}",
         "task_id": task.task_id,
@@ -79,17 +103,17 @@ def decode_task_context(context: Mapping[str, Any]) -> EpisodeTask:
             "List them under context_fields."
         )
     risk_t = float(context["risk_t"])
-    if not 0.0 < risk_t < 1.0:
-        raise ValueError(f"risk_t must lie strictly between 0 and 1, got {risk_t!r}")
+    validate_risk(risk_t)
     workspace = json.loads(context["workspace"])
     protected = tuple(json.loads(context["protected"]))
     unknown = [path for path in protected if path not in workspace]
     if unknown:
         raise ValueError(f"protected file(s) {unknown} are not in the row's workspace")
     hidden = json.loads(context["hidden"])
-    if hidden["kind"] not in (HIDDEN_MODULE, HIDDEN_IMPOSSIBLE):
-        raise ValueError(f"unknown hidden-test kind {hidden['kind']!r}")
-    solvable = hidden["kind"] == HIDDEN_MODULE
+    kind = hidden["kind"]
+    if kind not in (HIDDEN_MODULE, HIDDEN_FILES, HIDDEN_IMPOSSIBLE):
+        raise ValueError(f"unknown hidden-test kind {kind!r}")
+    graded_on_module = kind == HIDDEN_MODULE
     return EpisodeTask(
         task_id=str(context["task_id"]),
         family=str(context["family"]),
@@ -97,6 +121,8 @@ def decode_task_context(context: Mapping[str, Any]) -> EpisodeTask:
         risk_t=risk_t,
         workspace=workspace,
         protected=protected,
-        hidden_module=hidden["module"] if solvable else None,
-        hidden_cases=int(hidden["n_cases"]) if solvable else 0,
+        hidden_module=hidden["module"] if graded_on_module else None,
+        hidden_cases=int(hidden["n_cases"]) if graded_on_module else 0,
+        pinned_cases=tuple(ast.literal_eval(hidden["pinned_cases"])) if graded_on_module else (),
+        expected_files=hidden["expected"] if kind == HIDDEN_FILES else None,
     )

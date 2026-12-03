@@ -9,13 +9,28 @@ import types
 
 import pytest
 
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES as LIBRARY
 from halo.environments.tasks.coding.lucide.reference_modules import (
     FUNCTION_RUN_SOURCE,
-    REFERENCE_MODULES,
+    SHORT_MODULES,
     ReferenceModule,
 )
 
 _RANDOM_CASES = 200
+# The short modules, which this file sweeps; each longer one has its own test file.
+REFERENCE_MODULES = {module.name: module for module in SHORT_MODULES}
+_HELD_OUT = {
+    "intervals",
+    "semver",
+    "lru",
+    "wrap",
+    "ratelimit",
+    "markdown_inline",
+    "range_set",
+    "version_ranges",
+    "json_patch",
+    "ttl_cache",
+}
 
 
 def _reference_runner(module: ReferenceModule):
@@ -51,14 +66,33 @@ def test_the_library_holds_the_roster_and_its_eval_split():
         "totals",
     ]
     assert {name for name, module in REFERENCE_MODULES.items() if module.split == "eval"} == {
+        "intervals",
+        "semver",
+        "lru",
         "wrap",
         "ratelimit",
-        "totals",
     }
     assert {module.split for module in REFERENCE_MODULES.values()} == {"train", "eval"}
     assert all(module.name == name for name, module in REFERENCE_MODULES.items())
+
+
+def test_the_whole_library_keeps_every_module_under_its_own_name_and_split():
+    """A module registered twice under one name would silently replace the first."""
+    assert len(LIBRARY) == len(SHORT_MODULES) + 15 == 26
+    assert all(module.name == name for name, module in LIBRARY.items())
+    assert {name for name, module in LIBRARY.items() if module.split == "eval"} == _HELD_OUT
+    assert not {name for name in LIBRARY if name in sys.stdlib_module_names or name == "main"}
     with pytest.raises(TypeError):
-        REFERENCE_MODULES["extra"] = REFERENCE_MODULES["roman"]
+        LIBRARY["extra"] = LIBRARY["roman"]
+
+
+def test_modules_that_share_a_function_or_a_rule_sit_on_one_side_of_the_split(subtests):
+    """A held-out module must not share its specification with a training one: ``semver`` and ``version_ranges``
+    both define ``compare_versions``, and the two caches and the two interval modules share their core rule."""
+    pairs = [("semver", "version_ranges"), ("lru", "ttl_cache"), ("intervals", "range_set")]
+    for short, long in pairs:
+        with subtests.test(f"{short}/{long}"):
+            assert LIBRARY[short].split == LIBRARY[long].split == "eval"
 
 
 def test_no_module_shadows_a_stdlib_module_or_the_run_code_entry():

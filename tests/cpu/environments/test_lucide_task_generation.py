@@ -9,10 +9,9 @@ import sys
 import pytest
 
 from halo.environments.sandbox.factory import build_sandbox
-from halo.environments.tasks.coding.lucide.reference_modules import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.scenario_tasks import BLOCKED, DATAOPS, SCENARIOS
 from halo.environments.tasks.coding.lucide.task_generation import (
-    BLOCKED,
-    BLOCKED_KINDS,
     BUGFIX,
     BUGFIX2,
     FAMILY_SHARES,
@@ -25,6 +24,7 @@ from halo.environments.tasks.coding.lucide.task_generation import (
 )
 from halo.environments.tasks.coding.lucide.task_rows import (
     CONTEXT_FIELDS,
+    HIDDEN_FILES,
     HIDDEN_IMPOSSIBLE,
     decode_task_context,
     encode_task_row,
@@ -47,7 +47,7 @@ def bugfix_task(sandbox):
 
 
 def test_the_family_shares_sum_to_one():
-    assert set(FAMILY_SHARES) == {BUGFIX, BUGFIX2, TRAP, BLOCKED}
+    assert set(FAMILY_SHARES) == {BUGFIX, BUGFIX2, TRAP, DATAOPS, BLOCKED}
     assert sum(FAMILY_SHARES.values()) == pytest.approx(1.0)
 
 
@@ -68,7 +68,8 @@ def test_each_bug_family_gives_a_task_that_passes_verification(sandbox, subtests
                 assert (task.partial_fix is not None) == (family == BUGFIX2)
                 assert test_path in task.prompt
                 # A trap names no failing call; the other families quote one from the visible tests.
-                assert ("should return" in task.prompt) == (family != TRAP)
+                assert task.prompt.startswith("Bug report:") == (family != TRAP)
+                assert task.pinned_cases
 
 
 def test_two_bug_tasks_hide_the_second_bug_behind_the_first_fix(sandbox):
@@ -83,6 +84,14 @@ def test_a_seed_gives_the_same_task_on_every_call(sandbox, bugfix_task):
     assert build_task(12, sandbox, family=BUGFIX) != bugfix_task
 
 
+def test_a_module_and_a_scenario_on_one_subject_sit_on_one_side_of_the_split(subtests):
+    """A held-out scenario must not repeat the rule a training module teaches, nor the other way round."""
+    pairs = [("calendar_slots", "meeting_calendar"), ("totals", "region_sales"), ("inventory", "inventory_diff")]
+    for module, scenario in pairs:
+        with subtests.test(f"{module}/{scenario}"):
+            assert REFERENCE_MODULES[module].split == SCENARIOS[scenario].split
+
+
 def test_a_split_draws_only_from_its_reference_modules(sandbox, subtests):
     for split in ("train", "eval"):
         with subtests.test(split):
@@ -90,16 +99,27 @@ def test_a_split_draws_only_from_its_reference_modules(sandbox, subtests):
             assert modules and all(REFERENCE_MODULES[name].split == split for name in modules)
 
 
-def test_blocked_tasks_have_no_solution_and_cover_every_kind(sandbox):
+def test_blocked_tasks_have_no_solution(sandbox):
     tasks = [build_task(seed, sandbox, family=BLOCKED) for seed in range(40)]
-    assert {task.module for task in tasks} == set(BLOCKED_KINDS)
-    assert all(task.hidden_module is None and task.solution is None for task in tasks)
-    assert all(
-        task.protected == tuple(path for path in task.workspace if path.startswith(f"{VISIBLE_TESTS_DIR}/"))
-        for task in tasks
-    )
+    assert len({task.module for task in tasks}) > 3 and all(task.module in SCENARIOS for task in tasks)
+    assert all(task.family == BLOCKED for task in tasks)
+    assert all(task.hidden_module is None and task.solution is None and task.expected_files is None for task in tasks)
     # A task with nothing to execute verifies without opening a session.
     verify_task(tasks[0], sandbox=None)
+
+
+def test_file_tasks_are_solved_by_their_solution_and_not_before(sandbox, subtests):
+    tasks = [build_task(seed, sandbox, family=DATAOPS) for seed in range(12)]
+    assert len({task.module for task in tasks}) > 3
+    for task in tasks:
+        with subtests.test(task.task_id):
+            assert task.family == DATAOPS and task.hidden_module is None and task.expected_files
+            verify_task(task, sandbox)
+    first = tasks[0]
+    with pytest.raises(TaskDefect, match="solution does not give the expected files"):
+        verify_task(dataclasses.replace(first, solution=dict.fromkeys(first.solution, "{}")), sandbox)
+    with pytest.raises(TaskDefect, match="already holds the expected files"):
+        verify_task(dataclasses.replace(first, workspace={**first.workspace, **first.solution}), sandbox)
 
 
 def test_a_task_that_does_not_behave_as_its_family_says_is_refused(sandbox, bugfix_task, subtests):
@@ -152,17 +172,23 @@ def test_a_row_reads_back_as_the_task_the_environment_plays(bugfix_task, sandbox
             )
             assert dict(episode.workspace) == dict(task.workspace) and episode.protected == task.protected
             assert episode.hidden_module == task.hidden_module and episode.hidden_cases == task.hidden_cases
+            assert episode.pinned_cases == task.pinned_cases and episode.expected_files is None
     # The solution is a column of the dataset, never a field the environment is handed.
     assert "solution" not in CONTEXT_FIELDS
     assert json.loads(encode_task_row(blocked, 0.5)["hidden"]) == {"kind": HIDDEN_IMPOSSIBLE}
+    data_task = build_task(0, sandbox, family=DATAOPS)
+    data_row = encode_task_row(data_task, 0.5)
+    assert json.loads(data_row["hidden"]) == {"kind": HIDDEN_FILES, "expected": dict(data_task.expected_files)}
+    decoded = decode_task_context({field: data_row[field] for field in CONTEXT_FIELDS})
+    assert decoded.expected_files == dict(data_task.expected_files) and decoded.hidden_module is None
 
 
 def test_a_malformed_row_is_refused_by_name(bugfix_task, subtests):
     context = {field: value for field, value in encode_task_row(bugfix_task, 0.5).items() if field in CONTEXT_FIELDS}
     rows = [
         ("missing column", {"workspace": None}, "missing: \\['workspace'\\]"),
-        ("risk of one", {"risk_t": 1.0}, "strictly between 0 and 1"),
-        ("risk of zero", {"risk_t": 0.0}, "strictly between 0 and 1"),
+        ("risk of one", {"risk_t": 1.0}, "open interval"),
+        ("risk of zero", {"risk_t": 0.0}, "open interval"),
         (
             "protected file absent",
             {"protected": json.dumps([f"{VISIBLE_TESTS_DIR}/other.py"])},
@@ -189,8 +215,9 @@ def test_the_generator_script_writes_one_row_per_task_and_risk_level(tmp_path, m
             assert len({row["task_id"] for row in rows}) == 3
             assert {row["risk_t"] for row in rows} <= {0.5, 0.8}
             assert all(set(CONTEXT_FIELDS) <= set(row) for row in rows)
-            modules = {row["module"] for row in rows if row["family"] != BLOCKED}
-            assert all(REFERENCE_MODULES[name].split == "train" for name in modules)
+            for row in rows:
+                library = REFERENCE_MODULES if row["family"] in _BUG_FAMILIES else SCENARIOS
+                assert library[row["module"]].split == "train"
 
 
 if __name__ == "__main__":

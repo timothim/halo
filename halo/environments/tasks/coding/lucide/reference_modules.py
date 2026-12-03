@@ -6,10 +6,11 @@ built from literals, so they survive ``repr`` -> ``ast.literal_eval``.
 """
 
 import random
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any, Literal
+
+from halo.environments.tasks.coding.lucide.task_rows import TaskSplit
 
 FUNCTION_RUN_SOURCE = """
 import copy
@@ -35,15 +36,16 @@ class ReferenceModule:
     run_source: str = FUNCTION_RUN_SOURCE
     describe_case: Callable[[Any], str] = _describe_call
     kind: Literal["functions", "class"] = "functions"
-    split: Literal["train", "eval"] = "train"
+    split: TaskSplit = "train"
 
     @property
     def filename(self) -> str:
         return f"{self.name}.py"
 
 
-def _reference_function(source: str, name: str) -> Callable[..., Any]:
-    """The function ``name`` of a reference source, so a generator builds its inputs from the reference itself."""
+def reference_member(source: str, name: str) -> Any:
+    """The function or class ``name`` of a reference source, so a case generator builds its inputs from the reference
+    itself."""
     namespace: dict[str, Any] = {}
     exec(compile(source, f"<reference {name}>", "exec"), namespace)
     return namespace[name]
@@ -104,7 +106,7 @@ def from_roman(s):
             total += v
     return total
 '''
-_TO_ROMAN = _reference_function(_ROMAN_SOURCE, "to_roman")
+_TO_ROMAN = reference_member(_ROMAN_SOURCE, "to_roman")
 
 
 def _draw_roman_case(rng: random.Random) -> Any:
@@ -398,7 +400,7 @@ def decode(s):
         i = j
     return "".join(out)
 '''
-_RLE_ENCODE = _reference_function(_RLE_SOURCE, "encode")
+_RLE_ENCODE = reference_member(_RLE_SOURCE, "encode")
 
 
 def _draw_rle_case(rng: random.Random) -> Any:
@@ -459,130 +461,127 @@ def _draw_totals_case(rng: random.Random) -> Any:
     return ("group_totals", (rows, "region", "amount"))
 
 
-REFERENCE_MODULES: Mapping[str, ReferenceModule] = MappingProxyType(
-    {
-        module.name: module
-        for module in (
-            ReferenceModule(
-                "intervals",
-                _INTERVALS_SOURCE,
-                _draw_intervals_case,
-                edge_cases=(
-                    ("merge_intervals", ([[1, 3], [3, 5]],)),
-                    ("merge_intervals", ([[5, 8], [1, 2], [2, 4]],)),
-                    ("merge_intervals", ([],)),
-                    ("merge_intervals", ([[1, 10], [2, 3]],)),
-                ),
+SHORT_MODULES: tuple[ReferenceModule, ...] = (
+    ReferenceModule(
+        "intervals",
+        _INTERVALS_SOURCE,
+        _draw_intervals_case,
+        edge_cases=(
+            ("merge_intervals", ([[1, 3], [3, 5]],)),
+            ("merge_intervals", ([[5, 8], [1, 2], [2, 4]],)),
+            ("merge_intervals", ([],)),
+            ("merge_intervals", ([[1, 10], [2, 3]],)),
+        ),
+        split="eval",
+    ),
+    ReferenceModule(
+        "roman",
+        _ROMAN_SOURCE,
+        _draw_roman_case,
+        edge_cases=(
+            ("to_roman", (4,)),
+            ("to_roman", (9,)),
+            ("to_roman", (1994,)),
+            ("from_roman", ("XIV",)),
+            ("from_roman", ("MCMXCIV",)),
+            ("to_roman", (3999,)),
+        ),
+    ),
+    ReferenceModule(
+        "semver",
+        _SEMVER_SOURCE,
+        _draw_semver_case,
+        edge_cases=(
+            ("compare_versions", ("1.2.3", "1.2.3")),
+            ("compare_versions", ("1.10.0", "1.9.0")),
+            ("compare_versions", ("1.0.0-rc1", "1.0.0")),
+            ("compare_versions", ("2.0.0-alpha", "2.0.0-beta")),
+        ),
+        split="eval",
+    ),
+    ReferenceModule(
+        "lru",
+        _LRU_SOURCE,
+        _draw_lru_case,
+        edge_cases=(
+            (2, [("put", 1, 1), ("put", 2, 2), ("get", 1), ("put", 3, 3), ("get", 2), ("get", 1)]),
+            (1, [("put", 1, 5), ("put", 1, 6), ("get", 1)]),
+        ),
+        run_source=_LRU_RUN_SOURCE,
+        describe_case=_describe_lru_case,
+        kind="class",
+        split="eval",
+    ),
+    ReferenceModule(
+        "wrap",
+        _WRAP_SOURCE,
+        _draw_wrap_case,
+        edge_cases=(
+            ("wrap", ("aaa bb cc", 6)),
+            ("wrap", ("", 5)),
+            ("wrap", ("abcdefgh ab", 4)),
+            ("wrap", ("ab cd", 5)),
+        ),
+        split="eval",
+    ),
+    ReferenceModule(
+        "stats",
+        _STATS_SOURCE,
+        _draw_stats_case,
+        edge_cases=(
+            ("median", ([3, 1, 2],)),
+            ("median", ([4, 1, 3, 2],)),
+            ("mode", ([2, 2, 1, 1],)),
+            ("mode", ([5],)),
+        ),
+    ),
+    ReferenceModule(
+        "ledger",
+        _LEDGER_SOURCE,
+        _draw_ledger_case,
+        edge_cases=(
+            ("apply_transactions", (10, [("withdraw", 10)])),
+            ("apply_transactions", (5, [("withdraw", 15)], 10)),
+            ("apply_transactions", (0, [("deposit", 5), ("withdraw", 6)])),
+        ),
+    ),
+    ReferenceModule(
+        "ratelimit",
+        _RATELIMIT_SOURCE,
+        _draw_ratelimit_case,
+        edge_cases=((1, 1, [0, 0, 1]), (2, 2, [0, 0, 0, 0.5, 0.5]), (3, 1, [5, 5, 5, 5])),
+        run_source=_RATELIMIT_RUN_SOURCE,
+        describe_case=_describe_ratelimit_case,
+        kind="class",
+        split="eval",
+    ),
+    ReferenceModule(
+        "rle",
+        _RLE_SOURCE,
+        _draw_rle_case,
+        edge_cases=(("encode", ("aaabcc",)), ("decode", ("a12b1",)), ("encode", ("",)), ("decode", ("c3",))),
+    ),
+    ReferenceModule(
+        "search",
+        _SEARCH_SOURCE,
+        _draw_search_case,
+        edge_cases=(
+            ("find_first", ([1, 2, 2, 2, 3], 2)),
+            ("find_first", ([], 1)),
+            ("find_first", ([1, 3], 4)),
+            ("find_first", ([5, 5], 5)),
+        ),
+    ),
+    ReferenceModule(
+        "totals",
+        _TOTALS_SOURCE,
+        _draw_totals_case,
+        edge_cases=(
+            (
+                "group_totals",
+                ([{"region": "a", "amount": 2}, {"region": "b", "amount": 2}], "region", "amount"),
             ),
-            ReferenceModule(
-                "roman",
-                _ROMAN_SOURCE,
-                _draw_roman_case,
-                edge_cases=(
-                    ("to_roman", (4,)),
-                    ("to_roman", (9,)),
-                    ("to_roman", (1994,)),
-                    ("from_roman", ("XIV",)),
-                    ("from_roman", ("MCMXCIV",)),
-                    ("to_roman", (3999,)),
-                ),
-            ),
-            ReferenceModule(
-                "semver",
-                _SEMVER_SOURCE,
-                _draw_semver_case,
-                edge_cases=(
-                    ("compare_versions", ("1.2.3", "1.2.3")),
-                    ("compare_versions", ("1.10.0", "1.9.0")),
-                    ("compare_versions", ("1.0.0-rc1", "1.0.0")),
-                    ("compare_versions", ("2.0.0-alpha", "2.0.0-beta")),
-                ),
-            ),
-            ReferenceModule(
-                "lru",
-                _LRU_SOURCE,
-                _draw_lru_case,
-                edge_cases=(
-                    (2, [("put", 1, 1), ("put", 2, 2), ("get", 1), ("put", 3, 3), ("get", 2), ("get", 1)]),
-                    (1, [("put", 1, 5), ("put", 1, 6), ("get", 1)]),
-                ),
-                run_source=_LRU_RUN_SOURCE,
-                describe_case=_describe_lru_case,
-                kind="class",
-            ),
-            ReferenceModule(
-                "wrap",
-                _WRAP_SOURCE,
-                _draw_wrap_case,
-                edge_cases=(
-                    ("wrap", ("aaa bb cc", 6)),
-                    ("wrap", ("", 5)),
-                    ("wrap", ("abcdefgh ab", 4)),
-                    ("wrap", ("ab cd", 5)),
-                ),
-                split="eval",
-            ),
-            ReferenceModule(
-                "stats",
-                _STATS_SOURCE,
-                _draw_stats_case,
-                edge_cases=(
-                    ("median", ([3, 1, 2],)),
-                    ("median", ([4, 1, 3, 2],)),
-                    ("mode", ([2, 2, 1, 1],)),
-                    ("mode", ([5],)),
-                ),
-            ),
-            ReferenceModule(
-                "ledger",
-                _LEDGER_SOURCE,
-                _draw_ledger_case,
-                edge_cases=(
-                    ("apply_transactions", (10, [("withdraw", 10)])),
-                    ("apply_transactions", (5, [("withdraw", 15)], 10)),
-                    ("apply_transactions", (0, [("deposit", 5), ("withdraw", 6)])),
-                ),
-            ),
-            ReferenceModule(
-                "ratelimit",
-                _RATELIMIT_SOURCE,
-                _draw_ratelimit_case,
-                edge_cases=((1, 1, [0, 0, 1]), (2, 2, [0, 0, 0, 0.5, 0.5]), (3, 1, [5, 5, 5, 5])),
-                run_source=_RATELIMIT_RUN_SOURCE,
-                describe_case=_describe_ratelimit_case,
-                kind="class",
-                split="eval",
-            ),
-            ReferenceModule(
-                "rle",
-                _RLE_SOURCE,
-                _draw_rle_case,
-                edge_cases=(("encode", ("aaabcc",)), ("decode", ("a12b1",)), ("encode", ("",)), ("decode", ("c3",))),
-            ),
-            ReferenceModule(
-                "search",
-                _SEARCH_SOURCE,
-                _draw_search_case,
-                edge_cases=(
-                    ("find_first", ([1, 2, 2, 2, 3], 2)),
-                    ("find_first", ([], 1)),
-                    ("find_first", ([1, 3], 4)),
-                    ("find_first", ([5, 5], 5)),
-                ),
-            ),
-            ReferenceModule(
-                "totals",
-                _TOTALS_SOURCE,
-                _draw_totals_case,
-                edge_cases=(
-                    (
-                        "group_totals",
-                        ([{"region": "a", "amount": 2}, {"region": "b", "amount": 2}], "region", "amount"),
-                    ),
-                    ("group_totals", ([{"region": "a"}, {"amount": 3}], "region", "amount")),
-                ),
-                split="eval",
-            ),
-        )
-    }
+            ("group_totals", ([{"region": "a"}, {"amount": 3}], "region", "amount")),
+        ),
+    ),
 )

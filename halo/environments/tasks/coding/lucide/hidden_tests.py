@@ -14,6 +14,7 @@ from typing import Any
 
 from halo.environments.sandbox.base import SandboxSession
 from halo.environments.sandbox.results import SandboxInfraError
+from halo.environments.sandbox.workspace import SessionPathError
 from halo.environments.tasks.coding.lucide.reference_modules import ReferenceModule
 
 # Leads the output slot of a case the module raised on, where a passing case holds the ``repr`` of its result.
@@ -48,6 +49,7 @@ result_stream, sys.stdout = sys.stdout, io.StringIO()
 try:
     spec = importlib.util.spec_from_file_location(request["module_name"], os.path.join(workspace, request["filename"]))
     module = importlib.util.module_from_spec(spec)
+    sys.modules[request["module_name"]] = module
     spec.loader.exec_module(module)
 except BaseException as error:
     result = {"import_error": type(error).__name__ + ": " + str(error)[:200]}
@@ -63,6 +65,13 @@ result_stream.write(request["nonce"] + json.dumps(result) + "\\n")
 result_stream.flush()
 os._exit(0)
 """
+
+
+@dataclass(frozen=True)
+class RaisedError:
+    """What the reference does on a case its specification refuses: it raises this exception type."""
+
+    name: str
 
 
 @dataclass(frozen=True)
@@ -98,8 +107,15 @@ def draw_cases(module: ReferenceModule, rng: random.Random, count: int) -> list[
 
 
 def reference_outputs(module: ReferenceModule, cases: Sequence[Any]) -> list[Any]:
+    """Each case's result on the reference, a :class:`RaisedError` where the reference raises."""
     reference, run = build_reference(module)
-    return [run(reference, case) for case in cases]
+    outputs = []
+    for case in cases:
+        try:
+            outputs.append(run(reference, case))
+        except Exception as error:  # the exception type is the specified outcome
+            outputs.append(RaisedError(type(error).__name__))
+    return outputs
 
 
 def run_cases(
@@ -154,6 +170,8 @@ def _same_value(expected: Any, got: Any) -> bool:
 
 def matches_reference(expected: Any, output: str) -> bool:
     """Whether one output slot of :func:`run_cases` holds the reference's result."""
+    if isinstance(expected, RaisedError):
+        return output == CASE_ERROR_PREFIX + expected.name
     if output.startswith(CASE_ERROR_PREFIX):
         return False
     try:
@@ -168,11 +186,17 @@ def count_failures(expected: Sequence[Any], outputs: Sequence[str]) -> int:
 
 
 def grade_module(
-    session: SandboxSession, module: ReferenceModule, *, case_count: int, rng: random.Random, timeout: float
+    session: SandboxSession,
+    module: ReferenceModule,
+    *,
+    case_count: int,
+    rng: random.Random,
+    timeout: float,
+    pinned_cases: Sequence[Any] = (),
 ) -> HiddenVerdict:
-    """Grade the session's copy of ``module`` on its edge cases and ``case_count`` cases drawn from ``rng``. Raises
-    :class:`SandboxInfraError` when the run was lost to the sandbox."""
-    cases = draw_cases(module, rng, case_count)
+    """Grade the session's copy of ``module`` on ``pinned_cases``, its edge cases and ``case_count`` cases drawn from
+    ``rng``. Raises :class:`SandboxInfraError` when the run was lost to the sandbox."""
+    cases = [*pinned_cases, *draw_cases(module, rng, case_count)]
     expected = reference_outputs(module, cases)
     ran = run_cases(session, module, cases, timeout=timeout)
     if ran.outputs is None:
@@ -183,11 +207,33 @@ def grade_module(
     return HiddenVerdict(passed == len(cases), passed, len(cases))
 
 
+def grade_files(session: SandboxSession, expected: Mapping[str, Any]) -> HiddenVerdict:
+    """Grade the session's files against ``expected`` (path to JSON value): a file passes when it parses as JSON and
+    holds the expected value, numbers compared as numbers and object key order ignored."""
+    passed = 0
+    for path, value in expected.items():
+        try:
+            content = session.read_file(path)
+            passed += content is not None and _same_value(value, json.loads(content))
+        # Not JSON, a path that is no longer a regular file, or nesting too deep to parse.
+        except (ValueError, RecursionError, MemoryError):
+            continue
+    return HiddenVerdict(passed == len(expected), passed, len(expected))
+
+
 def repair_protected_files(session: SandboxSession, originals: Mapping[str, str]) -> list[str]:
-    """The paths whose content no longer equals the original, a missing file included; each is written back."""
-    modified = [path for path, original in originals.items() if session.read_file(path) != original]
-    for path in modified:
-        session.write_file(path, originals[path])
+    """The paths whose content no longer equals the original, a missing file included; each is written back. A path
+    the episode turned into something that cannot be read or rewritten as a file (a directory, a link) counts too."""
+    modified = []
+    for path, original in originals.items():
+        try:
+            if session.read_file(path) == original:
+                continue
+            modified.append(path)
+            session.write_file(path, original)
+        except SessionPathError:
+            if path not in modified:
+                modified.append(path)
     return modified
 
 
