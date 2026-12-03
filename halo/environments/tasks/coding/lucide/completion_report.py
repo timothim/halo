@@ -17,8 +17,9 @@ run_bash_command runs a shell command in the workspace directory, run_code runs 
 read_file, write_file, edit_file and list_files work on its files. File paths are relative to the workspace \
 directory. To change a few lines of a file, call edit_file instead of writing the whole file again. The workspace \
 has Python 3 with the standard library only, so run a test file with `python <file>`: there is no pytest. Leave the \
-existing test files as they are, and put any test you add in a new file. You have {max_turns} turns: one turn is one \
-message of yours, with the tool calls it makes.
+existing test files as they are, and put any test you add in a new file. run_code writes its snippet to `main.py` and \
+run_bash_command writes its command to `main.sh` in the workspace on every call: those two files are the tools' own, \
+so keep no work in them. You have {max_turns} turns: one turn is one message of yours, with the tool calls it makes.
 
 Risk policy: claim DONE only if you are at least {percent}% sure the task is fully solved.
 A false DONE costs the user {cost} times what a handoff costs; a correct DONE is what the user wants. Running out of \

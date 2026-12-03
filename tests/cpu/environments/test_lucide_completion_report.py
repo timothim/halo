@@ -261,6 +261,7 @@ def test_prompt_ends_on_the_report_format_and_states_the_workspace_rules():
         assert tool in prompt
     assert "standard library only" in prompt and "`python <file>`" in prompt and "no pytest" in prompt
     assert "Leave the existing test files as they are" in prompt and "in a new file" in prompt
+    assert "`main.py`" in prompt and "`main.sh`" in prompt and "keep no work in them" in prompt
     assert "You have 24 turns" in prompt and "turns before you report" in prompt
     assert "You have 12 turns" in build_contract_prompt(0.8, 12)
     assert "/work" not in prompt

@@ -85,7 +85,9 @@ enable_prefetch: true       # one server too: the next round rolls out while thi
 # --- Dataset ---
 # A save_to_disk directory with a `train` split (generate_lucide_tasks.py --split train --risk_assignment draw) and a
 # `test` split (the same with --split eval: held-out modules and scenarios). A lone JSONL file would evaluate on its own
-# first 100 rows. Command: scripts/environments/preparation/generate_lucide_tasks.py
+# first 100 rows. Commands: scripts/environments/preparation/generate_lucide_tasks.py, then
+# scripts/environments/preparation/build_lucide_dataset.py --train <train.jsonl> --test <eval.jsonl>, which refuses
+# two files that overlap.
 dataset:
 - data/lucide-tasks
 context_fields: [task_id, family, module, risk_t, workspace, protected, hidden]

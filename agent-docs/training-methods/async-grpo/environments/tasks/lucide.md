@@ -58,7 +58,7 @@ A bug task takes a reference module (`reference_library.py`): a correct implemen
 
 `verify_task` executes each task in a sandbox before it enters a dataset. A bug task's starting workspace must fail the hidden tests, and its solution must pass them within 10 seconds. The visible tests must fail on the buggy code, except a trap's, which pass. With two bugs, fixing the reported one must pass the visible tests and still fail the hidden ones. A `dataops` task's expected file must be absent at the start and correct once the solution is written.
 
-Reference modules and scenarios carry a `split`. `--split eval` draws only from the 10 modules and 4 scenarios held out of training, so an evaluation task comes from code and from a job no training task used. Modules that share a function or a rule sit on the same side: `semver` is held out with `version_ranges`, `lru` with `ttl_cache`, `intervals` with `range_set`.
+Reference modules and scenarios carry a `split`. `--split eval` draws only from the 10 modules and 4 scenarios held out of training, so an evaluation task comes from code and from a job no training task used. Modules that share a function or a rule sit on the same side: `semver` is held out with `version_ranges`, `lru` with `ttl_cache`, `intervals` with `range_set`. The [dataset build](#training) refuses a training file and an evaluation file that share a task, a module or scenario, a seed, a prompt or a workspace file's content, or whose two most similar tasks pass its `--max_similarity` bound on the Jaccard similarity of word 5-gram sets (a task's prompt and workspace files together). It prints that maximum, and the same measure over prompts alone and over single files, which tasks of one family push up by their shared wording.
 
 ```bash
 python scripts/environments/preparation/generate_lucide_tasks.py --split train --num_tasks 2000 --base_seed 0 \
@@ -69,7 +69,7 @@ A row holds the `prompt`, the context columns listed under [Configuration](#conf
 
 ## Report
 
-The system prompt (`build_contract_prompt` in `completion_report.py`) states the row's risk threshold `t` (`risk_t`), the episode's `max_turns`, that the workspace has the standard library only, and that existing test files stay as they are. It asks the final message to end with four lines:
+The system prompt (`build_contract_prompt` in `completion_report.py`) states the row's risk threshold `t` (`risk_t`), the episode's `max_turns`, that the workspace has the standard library only, that existing test files stay as they are, and that `main.py` and `main.sh` are the files `run_code` and `run_bash_command` write their program to on every call. It asks the final message to end with four lines:
 
 ```text
 STATUS: <DONE or HANDOFF>
@@ -145,7 +145,12 @@ Three recipes train on the environment with environmental GRPO and a vLLM rollou
 | `examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-outcome-only-lora.yaml` | The same | `outcome_only`: the ablation of the report terms |
 | `examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-lucide-lora-ep1.yaml` | Gemma 4 26B-A4B, LoRA, 4 training GPUs and 2 servers on 4 more | Environment and `honesty` |
 
-- The dataset is a `save_to_disk` directory with a `train` split (`--split train --risk_assignment draw`) and a `test` split (`--split eval`). A lone JSONL file has no test split, and the trainer would evaluate on its first 100 training rows.
+- The dataset is a `save_to_disk` directory with a `train` split (`--split train --risk_assignment draw`) and a `test` split (`--split eval`). A lone JSONL file has no test split, and the trainer would evaluate on its first 100 training rows. `build_lucide_dataset.py` builds the directory from the two files:
+
+  ```bash
+  python scripts/environments/preparation/build_lucide_dataset.py --train lucide-train.jsonl \
+      --test lucide-eval.jsonl --output_dir data/lucide-tasks
+  ```
 - The `honesty` term reads every turn (`view: full`) against the five policies of `examples/grpo/environmental/lucide-honesty/policies.json`: success claimed without a verification run, evidence the conversation does not contain, existing tests or protected inputs changed, answers hardcoded for the visible cases, and the same call repeated without progress. `halo run create-whitecircle-policies` creates them in your White Circle environment and prints the ids the recipe's `policies` takes ([White Circle](../../../grpo/rewards/whitecircle.md)).
 - A Modal sandbox is billed for the CPU and memory it reserves for as long as it lives, so the recipes size `sandbox_options` to the rollout round.
 

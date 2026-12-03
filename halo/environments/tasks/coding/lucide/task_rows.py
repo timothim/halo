@@ -11,6 +11,21 @@ from halo.environments.tasks.coding.lucide.completion_report import validate_ris
 
 # The columns the environment reads; a training config lists them as ``context_fields``.
 CONTEXT_FIELDS = ("task_id", "family", "module", "risk_t", "workspace", "protected", "hidden")
+# Every column ``encode_task_row`` writes.
+ROW_COLUMNS = (
+    "id",
+    "task_id",
+    "prompt",
+    "family",
+    "module",
+    "difficulty",
+    "seed",
+    "risk_t",
+    "workspace",
+    "protected",
+    "hidden",
+    "solution",
+)
 # ``hidden["kind"]``: graded on a reference module, on files compared with expected values, or without a solution.
 HIDDEN_MODULE = "module"
 HIDDEN_FILES = "files"
