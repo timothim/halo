@@ -128,10 +128,29 @@ Run it from your machine:
 modal run train_halo_modal.py --hub-model-id <YOUR_USER>/qwen3-4b-ultrachat-lora
 ```
 
-This job, like every job on this page, runs the Halo 1.3.0 that the image
-holds at `/workspace`, not your checkout, so changes you made to Halo do not
-reach it. `halo launch` and `whitehalo launch` run that copy even when you
+This job, like every job on this page but [Running your checkout](#running-your-checkout),
+runs the Halo 1.3.0 that the image holds at `/workspace`, not your checkout, so
+changes you made to Halo do not reach it. `halo launch` and `whitehalo launch` run that copy even when you
 start them from another directory.
+
+## Running your checkout
+
+To run a change you made to Halo, ship the checkout into the job. `scripts/cloud/modal_checkout.py` replaces
+the image's copy at `/workspace` with the files git tracks in your checkout, plus the untracked files git
+does not ignore, and runs one shell command there:
+
+```bash
+modal run scripts/cloud/modal_checkout.py --command "ruff check . && pytest -m cpu tests/cpu/conventions"
+modal run scripts/cloud/modal_checkout.py --gpu H100:2 --secrets huggingface-secret \
+    --command "halo launch sft examples/sft/qwen3/qwen3-4b-ultrachat-lora.yaml -n 2 --output_dir=/vol/halo/checkpoints/qwen3-4b-lora --report_to=none"
+```
+
+The exit status is the command's, so a failing test fails the `modal run`. The script uses the Hopper
+image, mounts the Volume `halo-runs` at `/vol/halo` and takes any Hopper GPU string in `--gpu`; without
+`--gpu` the job runs on CPU. Nothing git ignores is shipped, so your `.env` stays on your machine: pass
+keys with `--secrets`. A dependency you changed in `pyproject.toml` is not installed, because the job
+keeps the image's packages. Don't edit a tracked file while the job starts: Modal stops an upload when a
+file changes under it.
 
 ## Your own dataset with InlineConfig
 
