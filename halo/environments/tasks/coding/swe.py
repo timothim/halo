@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from halo.config_validation import present, require_callable, require_finite
+from halo.config_validation import present, require_bool, require_callable, require_finite
 from halo.environments.episodes.episode_keys import ANSWER_KEY, COMPLETED_KEY, CONTEXT_KEY
 from halo.environments.episodes.episode_scoring import EpisodeGrade
 from halo.environments.episodes.messages import Trajectory
@@ -18,6 +18,7 @@ from halo.environments.tools.definitions import NativeToolRegistry
 from halo.environments.tools.toolsets import (
     build_session_bash_tools,
     build_session_code_tools,
+    build_session_edit_tools,
     build_session_file_tools,
 )
 
@@ -30,7 +31,7 @@ _ACTIVE_SESSION: ContextVar = ContextVar("swe_env_active_session", default=None)
 class SweEnvironment(NativeToolUseEnvironment):
     """Graded by ``test_function`` when given, else against the row's ``validator`` or ``answer`` (``requires_answer``
     then defaults on); ``requires_answer=False`` without a ``test_function`` is refused while the reward prices the
-    environment's grade."""
+    environment's grade. ``edit_tool`` adds ``edit_file``, which replaces one passage of a workspace file."""
 
     # An agentic edit-run-test loop needs more turns than the protocol's generic budget.
     DEFAULT_MAX_TURNS = 20
@@ -55,9 +56,11 @@ Tips:
         sandbox_backend: str | None = None,
         sandbox_url: str | None = None,
         sandbox_options: dict | None = None,
+        edit_tool: bool = False,
         **kwargs,
     ):
         require_callable(type(self).__name__, **present(test_function=test_function))
+        require_bool(type(self).__name__, edit_tool=edit_tool)
         require_finite(type(self).__name__, gt=0, code_timeout=code_timeout)
         self.sandbox = sandbox or build_sandbox(backend=sandbox_backend, url=sandbox_url, **(sandbox_options or {}))
         # An executor passed in may serve other environments; one built here is closed with this one.
@@ -73,6 +76,8 @@ Tips:
             ),
             build_session_bash_tools(_ACTIVE_SESSION.get, timeout=code_timeout),
         )
+        if edit_tool:
+            registry.merge(build_session_edit_tools(_ACTIVE_SESSION.get))
         if extra_tools:
             registry.merge(extra_tools)
 

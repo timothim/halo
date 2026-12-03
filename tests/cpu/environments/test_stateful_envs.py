@@ -64,6 +64,67 @@ def test_code_env_state_persists_across_turns():
         env.close()
 
 
+def test_list_files_takes_the_workspace_root_as_a_dot(subtests):
+    """A model asks for ``.`` or ``./sub``; the session lists bare relative names, so a literal prefix match would
+    answer that the workspace is empty."""
+    env = SweEnvironment(max_turns=10)
+    try:
+        episode_ids, _ = env.reset(["List the files."])
+        for path in ("notes.txt", "sub/a.txt"):
+            env.step(episode_ids, ["w"], [{"tool_calls": [_tool_call("write_file", path=path, content="x")]}])
+        traj = env.get_trajectories(episode_ids)[0]
+        rows = {
+            "": {"notes.txt", "sub/a.txt"},
+            ".": {"notes.txt", "sub/a.txt"},
+            "./": {"notes.txt", "sub/a.txt"},
+            "./sub": {"sub/a.txt"},
+            "sub/": {"sub/a.txt"},
+        }
+        for directory, expected in rows.items():
+            with subtests.test(repr(directory)):
+                env.step(episode_ids, ["l"], [{"tool_calls": [_tool_call("list_files", directory=directory)]}])
+                assert set(_last_tool_result(traj).splitlines()) == expected
+    finally:
+        env.close()
+
+
+def test_edit_file_replaces_one_passage_and_refuses_an_ambiguous_one(subtests):
+    """``edit_file`` is opt-in. A passage that is empty, absent or repeated is a failed call that changes nothing."""
+    plain = SweEnvironment(max_turns=1)
+    try:
+        assert plain.registry.get("edit_file") is None
+    finally:
+        plain.close()
+
+    source = "def area(w, h):\n    return w + h\n\n\ndef perimeter(w, h):\n    return 2 * (w + h)\n"
+    env = SweEnvironment(max_turns=20, edit_tool=True)
+    try:
+        episode_ids, _ = env.reset(["Fix area."])
+        env.step(episode_ids, ["w"], [{"tool_calls": [_tool_call("write_file", path="shapes.py", content=source)]}])
+        traj = env.get_trajectories(episode_ids)[0]
+
+        def edit(path: str, old_text: str, new_text: str) -> str:
+            call = _tool_call("edit_file", path=path, old_text=old_text, new_text=new_text)
+            env.step(episode_ids, ["e"], [{"tool_calls": [call]}])
+            return _last_tool_result(traj)
+
+        def stored() -> str:
+            env.step(episode_ids, ["r"], [{"tool_calls": [_tool_call("read_file", path="shapes.py")]}])
+            return _last_tool_result(traj)
+
+        for name, old_text in (("repeated", "w + h"), ("absent", "w * h"), ("empty", "")):
+            with subtests.test(name):
+                assert "exactly once" in edit("shapes.py", old_text, "X")
+                assert stored() == source
+        with subtests.test("missing file"):
+            assert edit("absent.py", "a", "b") == "Error: File not found: absent.py"
+        with subtests.test("unique"):
+            assert edit("shapes.py", "    return w + h\n", "    return w * h\n") == "Successfully edited shapes.py"
+            assert stored() == source.replace("    return w + h\n", "    return w * h\n")
+    finally:
+        env.close()
+
+
 def test_code_env_episodes_are_isolated():
     env = SweEnvironment(max_turns=10)
     try:

@@ -304,7 +304,49 @@ def build_session_file_tools(
         return content if content is not None else f"Error: File not found: {path}"
 
     def list_files(directory: str = "") -> str:
-        names = [f for f in _require_session(session_getter).list_files() if f.startswith(directory)]
+        # A model names the workspace root "." and relative paths "./x"; the session's names carry neither.
+        prefix = "" if directory in (".", "./") else directory.removeprefix("./")
+        names = [f for f in _require_session(session_getter).list_files() if f.startswith(prefix)]
         return "\n".join(names) if names else "No files found"
 
     return _file_tools(read_file, write_file, list_files, _WORKSPACE_FILE_TEXTS)
+
+
+def build_session_edit_tools(
+    session_getter: Callable[[], SandboxSession],
+) -> NativeToolRegistry:
+    """``edit_file`` swaps one passage of a workspace file for another, so a small change to a long file costs the
+    passage's tokens and not the file's. A passage that is empty, absent or found more than once raises
+    ``ValueError`` (a failed call) and leaves the file as it was; an absent file is a valid string result."""
+
+    def edit_file(path: str, old_text: str, new_text: str) -> str:
+        session = _require_session(session_getter)
+        content = session.read_file(path)
+        if content is None:
+            return f"Error: File not found: {path}"
+        occurrences = content.count(old_text) if old_text else 0
+        if occurrences != 1:
+            raise ValueError(
+                f"edit_file: old_text must occur exactly once in {path}, and it occurs {occurrences} times; nothing "
+                f"was changed. Copy the passage as read_file shows it, with enough lines around it to name one place"
+            )
+        session.write_file(path, content.replace(old_text, new_text))
+        return f"Successfully edited {path}"
+
+    registry = NativeToolRegistry()
+    registry.register(
+        NativeTool(
+            name="edit_file",
+            description=(
+                "Replace one passage of a workspace file and keep the rest of the file as it is. old_text must "
+                "match the file exactly, indentation included, and occur exactly once."
+            ),
+            parameters=[
+                ToolParameter("path", "string", "Relative path of the file to edit"),
+                ToolParameter("old_text", "string", "The passage to replace, exactly as the file holds it"),
+                ToolParameter("new_text", "string", "The text that takes its place"),
+            ],
+            handler=edit_file,
+        )
+    )
+    return registry

@@ -21,6 +21,7 @@ environment_kwargs:
 | `language` | `python` | What `run_code` runs; `cpp` and `c` need a compiling backend |
 | `code_timeout` | `15.0` s | Wall-clock cap per `run_code` / `run_bash_command` call; finite, above 0 |
 | `sandbox_backend` / `sandbox_url` | unset | Else `HALO_SANDBOX_BACKEND` / `HALO_SANDBOX_URL`, then local |
+| `edit_tool` | `false` | Adds the `edit_file` tool |
 
 `max_turns` defaults to the class's own budget ([registry](../README.md#registry)). Reward knobs are the [native protocol's](../protocols/native-tool-use.md#configuration).
 
@@ -32,7 +33,10 @@ environment_kwargs:
     - A non-zero exit leads with `Error:` and the killing signal or the tail of stderr, then stdout. It is an ordinary observation, not a tool error.
 - `write_file` writes a file that later turns and `run_code` see.
 - `read_file` reads one back. A missing file returns a message and counts as a successful call.
-- `list_files` lists the workspace, optionally filtered by a path prefix.
+- `list_files` lists the workspace, optionally filtered by a path prefix; `.` is the whole workspace, and a leading `./` is ignored.
+- `edit_file`, present under `edit_tool: true`, replaces one passage of a file and keeps the rest, so a small change to a long file costs the passage's tokens and not the file's.
+    - `old_text` must match the file exactly and occur once. An empty, absent or repeated passage is a tool error and changes nothing.
+    - A missing file returns a message, as for `read_file`.
 
 A sandbox fault on any tool ends the episode ([Sandbox faults](../sandbox.md#sandbox-faults)).
 
