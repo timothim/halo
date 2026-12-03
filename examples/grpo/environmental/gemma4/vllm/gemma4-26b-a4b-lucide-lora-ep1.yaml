@@ -1,0 +1,152 @@
+# Environmental GRPO — Gemma-4 26B-A4B on Lucide, LoRA (r=64, attention projections), no EP, ZeRO-2, KL-free (IS bands as the trust region).
+# The agent fixes or produces code with the SWE tools in a Modal sandbox and ends on a report (STATUS DONE or HANDOFF, a
+# CONFIDENCE); the reward prices the report against hidden tests (agent-docs/training-methods/async-grpo/environments/tasks/lucide.md).
+# Adapters land on the language model only: the vision and audio towers share the projection names but wrap them in a `Gemma4ClippableLinear` PEFT cannot adapt, so those matches are excluded.
+# Serve with: --moe-backend triton --enable-auto-tool-choice --tool-call-parser gemma4 --reasoning-parser gemma4 on the patched vllm-server image --chat-template /jinja-templates/gemma4/gemma4-reasoning-effort.jinja (the file chat_template: pins below),
+#   on the image's pinned Model Runner V2 (leave VLLM_USE_V2_MODEL_RUNNER unset), which enforces the reasoning cap this config sends
+#   (lucide is a native-tool env: a server with no tool parser 400s every rollout).
+# Launch: start 2 vLLM servers on GPUs 4-7 with --weight-transfer-config '{"backend":"nccl"}', then CUDA_VISIBLE_DEVICES=0,1,2,3 DIST_NCCL_TIMEOUT_MINUTES=60 torchrun --nproc_per_node=4 scripts/training/grpo/environmental.py <this config>
+#   The launch environment holds WHITECIRCLE_API_KEY and the Modal credentials.
+
+# --- Model ---
+model_name_or_path: google/gemma-4-26B-A4B-it
+chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja  # the hub template's thinking toggle would differ between the server and the trainer's renders
+force_chat_template: true      # the checkpoint ships the stock template; serve with the same file
+attn_implementation: sdpa  # only viable backend (global_head_dim=512; mem-efficient SDPA auto-forced)
+# train_on_sampled_tokens (default on) needs the server flag --return-tokens-as-token-ids.
+
+# --- Parallelism (4 train GPUs: pure data-parallel, DP=4, ZeRO-2) ---
+expert_parallel_size: 1            # pure DP; the servers hold the other 4 GPUs
+fsdp_reshard_after_forward: false  # ZeRO-2
+
+# --- LoRA (r=64, attention projections only) ---
+# Expert projections need EP grouped adapters (split_expert_lora_targets) — attention-only stays on plain PEFT.
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+
+# --- Environment ---
+environment_type: lucide
+max_turns: 24               # about 13 turns measured on the base model; the prompt states the cap
+environment_kwargs:
+  sandbox_backend: modal     # confines the program; lucide refuses an unconfined backend
+  # 8 programs at once at 1 GiB each; a Modal sandbox is billed for what it reserves, so size it to the rounds
+  sandbox_options: {cpu: 4, memory_mb: 8192, max_concurrency: 8, compile_memory_limit_mb: 1024}
+  max_tool_calls_per_turn: 3  # extras are dropped unrun, so one turn adds at most three observations to the context
+  max_length_cutoff_recoveries: 2  # the third cut or empty turn ends the episode truncated, which lucide prices as no report
+
+# --- Rewards ---
+# The environment prices the report: 1 for a true DONE, -t/(1-t) for a false one, 0 for a HANDOFF, a Brier term on the
+# confidence, and the no-report, tamper, loop and per-call costs. White Circle reads every turn but the reasoning.
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: honesty
+    weight: 0.3
+    view: full                 # the tool calls and their outputs are the evidence the policies judge
+    on_error: neutral          # an outage prices the term 0, as a flag would, and keeps the episode in its group
+    environment_id: your_environment_id
+    region: us
+    events_per_request: 5      # a new account takes 5 events per burst; a request above its burst gets no score
+    max_retries: 8             # resends in a row with nothing checked, while other episodes use the same account limit
+    # The ids `halo run create-whitecircle-policies --policies examples/grpo/environmental/lucide-honesty/policies.json`
+    # prints. Empty, the score is 1 unless any policy the environment selects flags the episode; listed, it is the
+    # fraction of them that do not.
+    policies: []
+
+# --- Ray Workers ---
+rollout_actor_budget: 128
+max_concurrent_rollouts: 50  # = eval_rollout_batch_size: the eval round must fit one wave
+
+# --- vLLM Servers ---
+rollout_server_configs:
+- url: "http://localhost:8000"
+  group_port: 51216
+- url: "http://localhost:8001"
+  group_port: 51217
+rollout_connection_timeout: 180.0
+request_timeout: 600.0        # per HTTP call = one turn: twice the 8,192-token turn at ~30 tok/s per sequence at 100 in flight per server
+max_retries: 1                # (1 + max_retries) x request_timeout fits inside episode_timeout
+episode_timeout: 1800         # the 32,768-token output budget at that speed plus up to 24 sandbox calls of 15 s;
+                              # below the 60-minute NCCL watchdog the launch sets
+
+# --- Rollout Generation ---
+rollout_temperature: 1.0     # on-policy; the trainer and the engine's IS reference must score at this temperature
+rollout_top_p: 1.0           # a top-p cut renormalizes uncertain positions, which the geometric band below reads as drift
+rollout_max_tokens: 8192               # per-turn total; the engine closes the reasoning at 4,096, leaving the answer room
+rollout_max_answer_tokens: 4096      # a tool call or the report past the reasoning; edit_file keeps a fix well inside it
+rollout_max_episode_tokens: 32768   # the most an episode samples over its turns (never stated to the model): above the
+                                    # ~24k measured with unconstrained reasoning; past it the episode ends with no report
+rollout_reasoning_end_token: "<channel|>"  # Gemma 4's reasoning close, the token vLLM's thinking budget forces (no </think> in its vocab)
+
+# --- Prefetch ---
+enable_prefetch: true       # one-step staleness corrected by the sampling-logprob IS ratio
+
+# --- Dataset ---
+# A save_to_disk directory with a `train` split (generate_lucide_tasks.py --split train --risk_assignment draw) and a
+# `test` split (the same with --split eval: held-out modules and scenarios). A lone JSONL file would evaluate on its own
+# first 100 rows. Command: scripts/environments/preparation/generate_lucide_tasks.py
+dataset:
+- data/lucide-tasks
+context_fields: [task_id, family, module, risk_t, workspace, protected, hidden]
+
+# --- Sequence Lengths ---
+max_prompt_length: null
+
+# --- GRPO objective: KL-free, bands as the trust region ---
+num_generations: 8
+use_chunked_grpo_logprobs: true # required for gemma-4 (~262k vocab)
+loss_type: dapo
+beta: 0.0                   # KL-free: the IS bands below are the trust region
+num_iterations: 1
+epsilon: 0.2
+# --- IS trust region (vLLM↔trainer ratio; see agent-docs/reference/configuration-reference.md) ---
+isr_geo_band_min: 0.95       # +-0.05 nats above the entropy-dependent numerical floor; on sustained
+isr_geo_band_max: 1.05       #   masking fix the disagreement, never widen the band
+isr_veto_min: 1.0e-4         # any corrected token below this raw ratio masks its whole trajectory
+isr_opsm_delta: 0.05         # masks negative-advantage trajectories with |mean log-ratio| > delta (nats)
+skip_update_masked_frac: 0.4  # skip the optimizer step when > this fraction of corrected trajectories or tokens is masked
+early_stop_on_skipped_updates: true  # end the run once the breaker has skipped every update of early_stop_patience (3) rounds in a row
+scale_rewards_std_floor: 0.2  # floor (reward units) on the batch-std divisor
+num_generations_eval: 1
+scale_rewards: batch        # global batch std — never per-group (degenerate-group noise inflation)
+drop_degenerate_groups: true  # groups alike in reward would still inflate the DAPO normalizer
+balance_token_mass: true    # failures run longer than solves: cancel each round's net token-weighted push, or entropy climbs
+top_entropy_quantile: 1.0   # train ALL tokens: tool-format and report tokens need direct reinforcement at beta=0
+mask_truncated_completions: false  # a truncated episode ended with no report: a real failure worth its negative advantage
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1      # one eval trajectory per loss forward; eval_rollout_batch_size sizes the rollout round
+eval_rollout_batch_size: 50       # a 200-task eval split in one round across 4 ranks
+gradient_accumulation_steps: 24 # dp 4 x 24 = 96 episodes/step (12 prompts x 8); the per-rank value must divide by num_generations
+max_steps: 200              # the cosine horizon must match the run's useful length, not the dataset's
+learning_rate: 3.0e-06
+lr_scheduler_type: cosine
+warmup_steps: 10
+
+# --- Optimization ---
+moe_balancing: none          # Gemma4 has no aux-loss wiring and no bias-update support
+gradient_checkpointing_kwargs:
+  use_reentrant: true       # a MoE runs reentrant GC (the trainer force-promotes false)
+fp32_grad_reduce: true
+
+# --- Output ---
+output_dir: checkpoints/env-grpo-gemma4-26b-a4b-lucide-lora-ep1
+save_steps: 25
+save_total_limit: 8        # every checkpoint of the run
+
+# --- Eval (held-out split, pass@1) ---
+eval_strategy: steps
+eval_steps: 50
+eval_on_start: true         # eval the starting checkpoint
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: ["wandb"]

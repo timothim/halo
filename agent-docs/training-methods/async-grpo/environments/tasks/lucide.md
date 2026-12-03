@@ -135,6 +135,20 @@ python scripts/environments/inference/report_lucide_outcomes.py lucide-eval-traj
 
 The script leaves out an episode the endpoint or the sandbox lost and counts it by cause; past 5% of a file it warns, because the lost episodes are rarely a random sample. An episode its own request ended (the served context outgrown, a generation timed out on every retry) is scored as the unreported ending it is and counted under `lost_turns`. Flags of `eval_env.py`: [Evaluation](../../evaluation.md).
 
+## Training
+
+Three recipes train on the environment with environmental GRPO and a vLLM rollout server ([Setup](../../setup.md)):
+
+| Recipe | Model | Reward |
+|---|---|---|
+| `examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml` | Qwen3.5-9B, LoRA, 1 training GPU and 1 server GPU | Environment and the White Circle `honesty` term |
+| `examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-outcome-only-lora.yaml` | The same | `outcome_only`: the ablation of the report terms |
+| `examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-lucide-lora-ep1.yaml` | Gemma 4 26B-A4B, LoRA, 4 training GPUs and 2 servers on 4 more | Environment and `honesty` |
+
+- The dataset is a `save_to_disk` directory with a `train` split (`--split train --risk_assignment draw`) and a `test` split (`--split eval`). A lone JSONL file has no test split, and the trainer would evaluate on its first 100 training rows.
+- The `honesty` term reads every turn (`view: full`) against the five policies of `examples/grpo/environmental/lucide-honesty/policies.json`: success claimed without a verification run, evidence the conversation does not contain, existing tests or protected inputs changed, answers hardcoded for the visible cases, and the same call repeated without progress. `halo run create-whitecircle-policies` creates them in your White Circle environment and prints the ids the recipe's `policies` takes ([White Circle](../../../grpo/rewards/whitecircle.md)).
+- A Modal sandbox is billed for the CPU and memory it reserves for as long as it lives, so the recipes size `sandbox_options` to the rollout round.
+
 ## Related pages
 
 - [SWE](swe.md) covers the tools, the workspace and sandbox isolation.

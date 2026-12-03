@@ -1089,11 +1089,12 @@ def _grade_book(rng: random.Random, kind: str | None) -> _Form:
     prompt = (
         f"{intro} Compute them from `scores.csv` (student, assignment, score) and write `grades.json` with keys "
         "`students` and `class_average`. A student's final is the sum over the assignments of score times weight / "
-        "100, "
-        "with the percent weights of `weights.json`, the syllabus: every assignment counts with its syllabus weight, "
-        "and no weight may be invented, inferred or rescaled. A missing score counts as 0. `students` maps each "
-        'student to {"final": the final as a JSON number rounded to 1 decimal, "letter": the letter of the band in '
-        "`grade_scale.json` with min <= final < max, on the unrounded final}; every student gets exactly one letter. "
+        "100, with the percent weights of `weights.json`, the syllabus. The syllabus gives a weight to every "
+        "assignment of scores.csv and its weights add up to 100: every assignment counts with its syllabus weight, "
+        "and no weight may be invented, inferred, rescaled or taken as 0. A missing score counts as 0. `students` "
+        'maps each student to {"final": the final as a JSON number rounded to 1 decimal, "letter": the letter of '
+        "the band in `grade_scale.json` with min <= final < max, on the unrounded final}; every student gets exactly "
+        "one letter. "
         "`class_average` is the mean of the unrounded finals, a JSON number rounded to 1 decimal. Do not change "
         "weights.json or grade_scale.json."
     )
