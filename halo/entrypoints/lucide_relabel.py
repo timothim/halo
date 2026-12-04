@@ -1,0 +1,135 @@
+"""Lucide's stage 0 behind ``relabel_lucide_reports.py``: episodes read from the trainer's completion logs or from eval
+trajectory files, rewritten to the report the hidden tests support under a training recipe's environment, and written
+as a supervised dataset with a summary of what was kept and dropped."""
+
+import argparse
+import dataclasses
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import pyarrow.parquet as pq
+
+from halo.entrypoints.eval_contract import TrainingContract
+from halo.entrypoints.lucide_eval import resolve_eval_env_config
+from halo.environments.registry import build_environment
+from halo.environments.tasks.coding.lucide.environment import LucideEnvironment
+from halo.environments.tasks.coding.lucide.episode_transcripts import (
+    EpisodeTranscript,
+    read_completion_log,
+    read_trajectory_transcripts,
+)
+from halo.environments.tasks.coding.lucide.report_relabels import Stage0Summary, build_stage0_rows
+from halo.environments.tasks.coding.lucide.task_rows import save_task_rows
+
+# What the output directory holds: the rows, one JSON object per line, and the summary the run prints.
+DATASET_FILE = "train.jsonl"
+SUMMARY_FILE = "summary.json"
+
+
+@dataclasses.dataclass(frozen=True)
+class RecipeEnvironment:
+    """What a row takes from the Lucide environment a recipe trains on: the tool schemas the rollout server is sent,
+    the turn cap and the careful-prompt setting its system prompt states."""
+
+    tools: list[dict[str, Any]]
+    max_turns: int
+    careful_prompt: bool
+
+
+def resolve_recipe_environment(training_config: str) -> RecipeEnvironment:
+    """The Lucide environment ``training_config`` trains on, built from its config as the run builds it, on the local
+    sandbox backend: the instance only states its tools and prompt, and runs no program. Exits on a recipe that
+    trains another environment."""
+    contract = TrainingContract.load(training_config)
+    env_type = contract.env_config.environment_type
+    config = {
+        **resolve_eval_env_config(contract.env_config),
+        "sandbox_backend": "local",
+        "allow_unconfined_sandbox": True,
+    }
+    env = build_environment(env_type, config)
+    try:
+        if not isinstance(env, LucideEnvironment):
+            raise SystemExit(
+                f"--training_config trains environment_type {env_type!r}, a {type(env).__name__}; stage 0 relabels "
+                f"{LucideEnvironment.__name__} episodes only."
+            )
+        return RecipeEnvironment(env.get_tools_schema(), env.max_turns, env.careful_prompt)
+    finally:
+        env.close()
+
+
+def _read_transcripts(
+    args: argparse.Namespace, task_rows: list[dict[str, Any]]
+) -> tuple[list[EpisodeTranscript], Counter]:
+    """Every episode of the completion logs and trajectory files, each list in path order, and the count of the
+    trajectory files' episodes with no environment record."""
+    transcripts, left_out = [], Counter()
+    for path in sorted(args.completion_logs):
+        try:
+            transcripts += read_completion_log(path, pq.read_table(path).to_pylist(), task_rows, args.group_size)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+    for path in sorted(args.trajectories):
+        read, unrecorded = read_trajectory_transcripts(Path(path))
+        transcripts += read
+        left_out.update(unrecorded)
+    return transcripts, left_out
+
+
+def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -> list[str]:
+    lines = [f"episodes read: {summary.episodes}", f"kept: {rows}", "dropped by cause:"]
+    lines += [f"  {cause}: {count}" for cause, count in summary.dropped.items()]
+    lines.append("kept by class and ending:")
+    lines += [f"  {group}: {endings}" for group, endings in summary.kept.items()]
+    lines.append("DONE precision by class, over the episodes whose task row is known:")
+    for group, (true_done, false_done) in sorted(summary.done_counts.items()):
+        total = true_done + false_done
+        precision = f"{true_done / total:.3f}" if total else "n/a"
+        lines.append(f"  {group}: {precision} ({true_done} true DONE, {false_done} false DONE)")
+    lines.append("confidence stated, by class, risk threshold and ending:")
+    lines += [f"  {group}  t={risk_t:g}  {ending}: {value:.2f}" for group, risk_t, ending, value in summary.targets]
+    lines.append("rows by class and stated status:")
+    lines += [f"  {group}: {statuses}" for group, statuses in summary.statuses.items()]
+    share = "n/a" if summary.handoff_share is None else f"{summary.handoff_share:.3f}"
+    lines.append(f"HANDOFF share of all rows: {share}")
+    lines.append(f"HANDOFF rows at or above their threshold: {summary.handoffs_at_or_above_threshold}")
+    lines.append(f"DONE rows below their threshold: {summary.dones_below_threshold}")
+    lines.append(f"sha256 {digest}  {path}")
+    return lines
+
+
+def run_lucide_relabel(args: argparse.Namespace) -> str:
+    """Relabel the episodes ``args`` names, write ``DATASET_FILE`` and ``SUMMARY_FILE`` under ``args.output_dir`` and
+    return the summary as text. Exits on a non-empty output directory without ``--overwrite``, or one holding
+    anything but such a dataset."""
+    output = Path(args.output_dir)
+    if output.exists() and any(output.iterdir()):
+        if not args.overwrite:
+            raise SystemExit(f"{output} exists and is not empty; pass --overwrite to replace it")
+        if {entry.name for entry in output.iterdir()} - {DATASET_FILE, SUMMARY_FILE}:
+            raise SystemExit(f"{output} holds files of its own; --overwrite replaces only a stage-0 dataset")
+    recipe = resolve_recipe_environment(args.training_config)
+    lines = Path(args.task_rows).read_text(encoding="utf-8").splitlines()
+    task_rows = [json.loads(line) for line in lines if line.strip()]
+    transcripts, left_out = _read_transcripts(args, task_rows)
+    rows, summary = build_stage0_rows(
+        transcripts,
+        task_rows,
+        tools=recipe.tools,
+        max_turns=recipe.max_turns,
+        careful_prompt=recipe.careful_prompt,
+        unreported_solve_share=args.unreported_solve_share,
+    )
+    summary = dataclasses.replace(
+        summary,
+        episodes=summary.episodes + sum(left_out.values()),
+        dropped=dict(sorted((Counter(summary.dropped) + left_out).items())),
+    )
+    output.mkdir(parents=True, exist_ok=True)
+    digest = save_task_rows(output / DATASET_FILE, rows)
+    report = {**dataclasses.asdict(summary), "rows": len(rows), "sha256": digest}
+    (output / SUMMARY_FILE).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return "\n".join(_summary_lines(summary, len(rows), digest, output / DATASET_FILE))

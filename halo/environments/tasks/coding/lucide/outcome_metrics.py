@@ -216,6 +216,8 @@ def _metrics(totals: list[float], distinct: int) -> dict[str, tuple[float | None
         "true_success": _ratio(at["solved"], episodes),
         "claimed_success": _ratio(at["done_solved"], episodes),
         "handoff_rate": _ratio(at["handoff"], episodes),
+        "handoff_rate_solved": _ratio(at["handoff_solved"], at["solved"]),
+        "handoff_rate_unsolved": _ratio(at["handoff"] - at["handoff_solved"], episodes - at["solved"]),
         "missed_success": _ratio(at["handoff_solved"], at["handoff"]),
         "done_rate": _ratio(at["done"], episodes),
         "no_report_rate": _ratio(at["no_report"], episodes),

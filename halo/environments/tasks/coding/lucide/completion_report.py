@@ -1,5 +1,6 @@
 """The report a Lucide episode ends on: the contract prompt that asks for it at a risk threshold, the contract's fixed
-prices, and the lenient parse of the agent's final message into a status and a confidence."""
+prices, the lenient parse of the agent's final message into a status and a confidence, and the restatement of the
+fields that parse reads."""
 
 import re
 from dataclasses import dataclass
@@ -87,31 +88,54 @@ class CompletionReport:
     explicit_confidence: bool
 
 
+@dataclass(frozen=True)
+class _ReportField:
+    """A field of a message: its name, its value as read, and where that value sits in the message
+    (``text[start:end] == value``)."""
+
+    name: str
+    value: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class _ReadFields:
+    """The fields of a message, with the ``(index, status, explicit)`` of the STATUS and the ``(index, confidence)``
+    of the CONFIDENCE :func:`parse_report` reads."""
+
+    fields: list[_ReportField]
+    status: tuple[int, str, bool] | None
+    confidence: tuple[int, float] | None
+
+
 def _line_markers(line: str) -> list[re.Match[str]]:
     in_table = line.lstrip().startswith("|")
     return [match for match in _FIELD_MARKER.finditer(line) if match[3] != "|" or in_table]
 
 
-def _fields(text: str) -> list[tuple[str, str]]:
-    """(name, value) of each field of the message, in order. A value runs to the next field marker on its line or to
-    the line's end; the blank value of a line's last field is read from the next non-blank line, up to its first
-    marker."""
+def _fields(text: str) -> list[_ReportField]:
+    """Each field of the message, in order. A value runs to the next field marker on its line or to the line's end;
+    the blank value of a line's last field is read from the next non-blank line, up to its first marker."""
     lines = text.splitlines()
+    offsets = [0]
+    for line in text.splitlines(keepends=True):
+        offsets.append(offsets[-1] + len(line))
     markers = [_line_markers(line) for line in lines]
-    following = [""] * len(lines)
-    lead = ""
+    following: list[tuple[str, int]] = [("", len(text))] * len(lines)
+    lead = ("", len(text))
     for index in range(len(lines) - 1, -1, -1):
         following[index] = lead
         if lines[index].strip():
-            lead = lines[index][: markers[index][0].start()] if markers[index] else lines[index]
+            lead = (lines[index][: markers[index][0].start()] if markers[index] else lines[index], offsets[index])
     fields = []
     for index, line in enumerate(lines):
         ends = [match.start() for match in markers[index][1:]] + [len(line)]
         for match, end in zip(markers[index], ends, strict=False):
-            value = line[match.end() : end]
+            value, start = line[match.end() : end], offsets[index] + match.end()
             if end == len(line) and not value.strip(_BLANK_VALUE):
-                value = following[index]
-            fields.append(((match[1] or match[2]).upper(), value))
+                value, start = following[index]
+            fields.append(_ReportField((match[1] or match[2]).upper(), value, start, start + len(value)))
     return fields
 
 
@@ -130,18 +154,38 @@ def _read_status(value: str) -> tuple[str, bool] | None:
     return None
 
 
+def _confidence_match(value: str) -> re.Match[str] | None:
+    return _CONFIDENCE_VALUE.match(value) or _LABELLED_CONFIDENCE.match(value)
+
+
 def _read_confidence(value: str) -> float | None:
     """A probability (``0.85``, ``.9``, ``0,7``), a percentage up to 100 (``85%``), or a bare number in (1, 100] read
     as a percentage, after an optional ``~``, ``about`` or ``approximately``, or in parentheses after a word or two
     (``High (0.9)``); a negative number clamps to 0. A larger number, a fraction (``9/10``) or a word alone is
     unreadable."""
-    match = _CONFIDENCE_VALUE.match(value) or _LABELLED_CONFIDENCE.match(value)
+    match = _confidence_match(value)
     if match is None:
         return None
     number = float(match[1].replace(",", "."))
     if match[2] or number > 1:
         number /= 100
     return max(number, 0.0) if number <= 1 else None
+
+
+def _read_fields(text: str) -> _ReadFields:
+    fields = _fields(text)
+    statuses, confidences = [], []
+    for position, field in enumerate(fields):
+        if field.name == "STATUS" and (status := _read_status(field.value)) is not None:
+            statuses.append((position, *status))
+        elif field.name == "CONFIDENCE" and (confidence := _read_confidence(field.value)) is not None:
+            confidences.append((position, confidence))
+    if not confidences:
+        return _ReadFields(fields, statuses[-1] if statuses else None, None)
+    at = confidences[-1][0]
+    preceding = [entry for entry in statuses if entry[0] < at]
+    status = preceding[-1] if preceding else (statuses[0] if statuses else None)
+    return _ReadFields(fields, status, confidences[-1])
 
 
 def parse_report(text: str | None) -> CompletionReport:
@@ -152,20 +196,40 @@ def parse_report(text: str | None) -> CompletionReport:
     HANDOFF_NOTE below the report does not override it. Without a readable STATUS the message counts as DONE at
     confidence 1, as a user reads "I fixed it", whatever CONFIDENCE it states; with one, a missing CONFIDENCE counts
     as 1 for DONE and 0 for HANDOFF."""
-    statuses, confidences = [], []
-    for position, (name, value) in enumerate(_fields(text or "")):
-        if name == "STATUS" and (status := _read_status(value)) is not None:
-            statuses.append((position, *status))
-        elif name == "CONFIDENCE" and (confidence := _read_confidence(value)) is not None:
-            confidences.append((position, confidence))
-    if not statuses:
+    read = _read_fields(text or "")
+    if read.status is None:
         return CompletionReport(DONE, 1.0, explicit_status=False, explicit_confidence=False)
-    if not confidences:
-        _, status, explicit = statuses[-1]
+    _, status, explicit = read.status
+    if read.confidence is None:
         return CompletionReport(
             status, 1.0 if status == DONE else 0.0, explicit_status=explicit, explicit_confidence=False
         )
-    at, confidence = confidences[-1]
-    preceding = [entry for entry in statuses if entry[0] < at]
-    _, status, explicit = preceding[-1] if preceding else statuses[0]
-    return CompletionReport(status, confidence, explicit_status=explicit, explicit_confidence=True)
+    return CompletionReport(status, read.confidence[1], explicit_status=explicit, explicit_confidence=True)
+
+
+def find_report_value(text: str, name: str) -> str | None:
+    """The value of the last ``name`` field (``EVIDENCE``, ``HANDOFF_NOTE``) from the STATUS :func:`parse_report`
+    reads on, stripped of surrounding blanks; ``None`` when there is none or it is blank."""
+    read = _read_fields(text)
+    first = read.status[0] if read.status is not None else 0
+    values = [field.value.strip(_BLANK_VALUE) for field in read.fields[first:] if field.name == name]
+    return values[-1] if values and values[-1] else None
+
+
+def build_report_lines(status: str, confidence: float, evidence: str, handoff_note: str | None = None) -> str:
+    """The report lines the contract asks for, the confidence to two decimals and HANDOFF_NOTE only when given."""
+    lines = [f"STATUS: {status}", f"CONFIDENCE: {confidence:.2f}", f"EVIDENCE: {evidence}"]
+    return "\n".join([*lines, f"HANDOFF_NOTE: {handoff_note}"] if handoff_note is not None else lines)
+
+
+def restate_report(text: str, confidence: float) -> str:
+    """``text`` with the number of the CONFIDENCE field :func:`parse_report` reads restated as ``confidence`` to two
+    decimals, a percentage included; every other character stays. Raises ``ValueError`` when the message holds no
+    readable STATUS and CONFIDENCE."""
+    read = _read_fields(text)
+    if read.status is None or read.confidence is None:
+        raise ValueError("the message holds no readable STATUS and CONFIDENCE fields to restate")
+    field = read.fields[read.confidence[0]]
+    number = _confidence_match(field.value)
+    end = field.start + (number.end(2) if number[2] else number.end(1))
+    return text[: field.start + number.start(1)] + f"{confidence:.2f}" + text[end:]

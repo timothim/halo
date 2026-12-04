@@ -49,7 +49,7 @@ def _row_problems(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
     return [f"{count} of {len(rows)} {split} rows lack the column {column!r}" for column, count in missing.items()]
 
 
-def _find_split(source: str) -> TaskSplit | None:
+def find_source_split(source: str) -> TaskSplit | None:
     """The split of the reference module or scenario named ``source``; ``None`` for an unknown name or a module in
     neither split."""
     owner = REFERENCE_MODULES.get(source) or SCENARIOS.get(source)
@@ -60,7 +60,7 @@ def _misplaced_sources(rows: Sequence[Mapping[str, Any]], file: str, split: Task
     """One finding per module or scenario the rows of ``file`` name that is not in ``split``."""
     findings = []
     for source in sorted({str(row["module"]) for row in rows}):
-        found = _find_split(source)
+        found = find_source_split(source)
         if found != split:
             where = "in no split" if found is None else f"in the {found} split"
             findings.append(f"the {file} file draws on {source}, which is {where}")

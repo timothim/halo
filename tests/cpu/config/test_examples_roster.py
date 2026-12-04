@@ -682,7 +682,13 @@ def test_example_parallelism_fits_the_model_shape(subtests):
 
 
 # Knobs the VLM data path refuses outright (sft_rules.reject_unsupported_vlm_sft_options, prepare_vlm_dataset).
-_VLM_REFUSED_KNOBS = ("packing", "padding_free", "train_on_last_assistant_only", "interleaved_thinking")
+_VLM_REFUSED_KNOBS = (
+    "packing",
+    "padding_free",
+    "train_on_last_assistant_only",
+    "interleaved_thinking",
+    "chat_template_kwargs",
+)
 
 
 def test_image_declaring_example_asks_for_nothing_the_vlm_path_refuses(subtests):

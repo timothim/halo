@@ -1,0 +1,65 @@
+# SFT — Qwen3.5-9B LoRA, Lucide stage 0: one epoch on the policy's own episodes, each ending on the report its hidden
+# tests support, the loss on that final report alone. The adapter matches the Lucide RL recipe
+# (examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml): same base, forced chat template, LoRA
+# targets, rank and alpha, so RL starts from it once merged (agent-docs/training-methods/async-grpo/environments/tasks/lucide.md#stage-0).
+# The dataset is what scripts/environments/preparation/relabel_lucide_reports.py writes.
+# Launch (one H100): PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <this config>
+#   About 450 rows of up to ~26k tokens, ~4M tokens in all: expect 30 to 60 minutes on one H100 (an estimate, not a
+#   measured run).
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-9B
+chat_template: jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja  # the RL recipe's; serve the same file
+force_chat_template: true      # the checkpoint ships the stock template
+attn_implementation: flash_attention_2
+
+# --- Dataset ---
+dataset:
+- data/lucide-stage0/train.jsonl
+conversation_field: messages
+tools_field: tools                 # the environment's tool schemas, rendered in the system turn as the rollouts saw them
+chat_template_kwargs: {preserve_thinking: false}  # the RL recipe's rollout_chat_template_kwargs: the history renders
+                                                  # with no empty think block, as the rollout server showed it
+train_on_last_assistant_only: true  # the loss on the final report and its reasoning; the episode's turns are context
+assistant_message_template: "<|im_start|>assistant\n"
+
+# --- LoRA (r=64), as the RL recipe ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_proj
+- up_proj
+- down_proj
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 1.0
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04         # the SFT LoRA recipes' rate (examples/sft/qwen3/qwen3-4b-ultrachat-lora.yaml)
+lr_scheduler_type: cosine
+warmup_steps: 5
+
+# --- Sequence Length ---
+max_length: 32768              # the RL recipe's episode budget; a longer row would be dropped, not cut
+
+# --- Output ---
+# No eval during the run: the rows are training episodes, and the stage-0 eval is eval_lucide.py on held-out tasks.
+# An epoch is under the default 500 save steps, so the adapter is saved once, at the last step, under checkpoint-<step>/.
+output_dir: checkpoints/sft-qwen3.5-9b-lucide-stage0-lora
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: wandb
+
+# --- Tokens ---
+pad_token: <|endoftext|>
+eos_token: <|im_end|>

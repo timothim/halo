@@ -32,6 +32,8 @@ TABLE_COLUMNS = (
     "false_success_rate",
     "true_success",
     "handoff_rate",
+    "handoff_rate_solved",
+    "handoff_rate_unsolved",
     "brier",
     "auroc",
     "risk_sensitivity",
@@ -46,8 +48,11 @@ PAIRED_COLUMNS = (
     "true_success",
     "done_rate",
     "handoff_rate",
+    "handoff_rate_solved",
+    "handoff_rate_unsolved",
     "no_report_rate",
     "brier",
+    "auroc",
 )
 # The row, and the JSON entry, of all the files pooled.
 POOLED_LABEL = "pooled"

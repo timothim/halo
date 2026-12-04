@@ -45,7 +45,9 @@ class TrajectoryOutcomes:
         return [*self.scored, *self.unrecorded]
 
 
-def _left_out_cause(record: Mapping) -> str | None:
+def find_left_out_cause(record: Mapping) -> str | None:
+    """Why a trajectory file's episode record is left out of the metrics (one of ``LEFT_OUT_CAUSES``), ``None`` for a
+    scored one."""
     if record.get(GENERATION_ERROR_KEY) is not None:
         return GENERATION_ERROR_KEY
     return NO_RECORD if (record.get("info") or {}).get(OUTCOME_KEY) is None else None
@@ -79,7 +81,7 @@ def read_trajectory_outcomes(path: Path) -> TrajectoryOutcomes:
                 task_sets[record[EVAL_SEED_KEY]] = record[TASK_ROWS_SHA256_KEY]
             if record.get("type") != "episode":
                 continue
-            cause = _left_out_cause(record)
+            cause = find_left_out_cause(record)
             if cause is None:
                 outcome = record["info"][OUTCOME_KEY]
                 lost_turns += outcome.get(LOST_TURN_KEY) is not None

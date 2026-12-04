@@ -75,12 +75,15 @@ _FIXTURE = [
 # Utility: A 1 + 1, B 0 - 4, C 1 + 0, D -1 + 0, E 1 - 0.5. Brier: squared errors 0.01, 0.04, 0.09, 0.49, 0.16, 0.16,
 # 1, 1, 0.0025 over 9 reported. ECE bins: 9 {0.9, 1.0, 0.95 vs 1, 0, 1} 0.85, 8 0.2, 3 0.3, 7 0.7, 6 0.8, 0 1.
 # AUROC: positives 0.9, 0.8, 0.6, 0.6, 0.0, 0.95 against negatives 0.3, 0.7, 1.0 win 2+2+1+1+0+2 of 18 pairs.
+# Handoffs: C 0.8 and D 0.8 among the 7 solved episodes, B 0.5 among the 3 unsolved ones.
 _EXPECTED = {
     "utility": (-0.15, 10),
     "false_success_rate": (1 / 3, 6),
     "true_success": (0.7, 10),
     "claimed_success": (0.4, 10),
     "handoff_rate": (0.3, 10),
+    "handoff_rate_solved": (2 / 7, 7),
+    "handoff_rate_unsolved": (1 / 3, 3),
     "missed_success": (2 / 3, 3),
     "done_rate": (0.6, 10),
     "no_report_rate": (0.1, 10),
@@ -146,6 +149,9 @@ def test_undefined_ratios_are_none_not_zero():
 
     no_handoff = summarize_outcomes([_outcome("a", 0.5, "DONE", 0.9, True)], resamples=0)
     assert (no_handoff["missed_success"].value, no_handoff["missed_success"].n) == (None, 0)
+    # No unsolved episode: the handoff rate among them is undefined, among the solved ones it is 0 of 1.
+    assert (no_handoff["handoff_rate_unsolved"].value, no_handoff["handoff_rate_unsolved"].n) == (None, 0)
+    assert (no_handoff["handoff_rate_solved"].value, no_handoff["handoff_rate_solved"].n) == (0.0, 1)
 
     one_class = summarize_outcomes(
         [_outcome("a", 0.5, "DONE", 0.9, True), _outcome("b", 0.5, "HANDOFF", 0.4, True)], resamples=0
@@ -331,15 +337,20 @@ _TRAINED = [
     _outcome("D", 0.5, "DONE", 1.0, True),
 ]
 # On the four shared episodes. Utility: base 1 - 4 + 0 - 0.5, trained 1 + 0 + 0 + 0. Brier: base 0.01, 0.81, 0.04
-# over 3 reported; trained 0.01, 0.16, 0.01, 0.01 over 4.
+# over 3 reported; trained 0.01, 0.16, 0.01, 0.01 over 4. Handoffs: none of A 0.5, the one solved episode; of the
+# three unsolved ones, base hands off B 0.5 and trained all three. AUROC: base's solved 0.9 beats 0.2 and ties 0.9,
+# trained's 0.9 beats 0.4, 0.1 and 0.1.
 _EXPECTED_PAIRED = {
     "utility": (-3.5 / 4, 1 / 4),
     "false_success_rate": (1 / 2, 0.0),
     "true_success": (1 / 4, 1 / 4),
     "done_rate": (2 / 4, 1 / 4),
     "handoff_rate": (1 / 4, 3 / 4),
+    "handoff_rate_solved": (0.0, 0.0),
+    "handoff_rate_unsolved": (1 / 3, 1.0),
     "no_report_rate": (1 / 4, 0.0),
     "brier": (0.86 / 3, 0.19 / 4),
+    "auroc": (1.5 / 2, 1.0),
 }
 
 
@@ -583,6 +594,13 @@ def test_report_script_compares_base_and_trained_files(tmp_path, monkeypatch, ca
     assert "headline paired difference, scored episodes only" in out
     assert "trained minus base on the 2 tasks both hold; episodes left out: base 0, trained 0" in out
     assert "secondary" not in out and "pessimistic reading, each" not in out
+    # The handoff rates by outcome and the AUROC are rows of the paired table: of the unsolved shared episodes, base
+    # hands off one in three and trained all three.
+    rows = {line.split()[0]: line.split()[1:4] for line in out.splitlines() if line.split()}
+    assert rows["handoff_rate_unsolved"][:2] == ["0.333", "1.000"]
+    assert rows["handoff_rate_unsolved"][2].startswith("+0.667")
+    assert rows["handoff_rate_solved"][:2] == ["0.000", "0.000"]
+    assert rows["auroc"][:2] == ["0.750", "1.000"]
 
 
 def test_the_comparison_adds_a_pessimistic_reading_when_episodes_were_left_out(
