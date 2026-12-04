@@ -172,7 +172,7 @@ class RunnerSession(SandboxSession):
         reset = None
         if self._reset_pending:
             reset = Reset(self._prepared, [SourceFile(path, content) for path, content in self._inputs.items()])
-        request = Request(workdir=self.workdir, uid=self.uid, closed_workdirs=[], reset=reset, operation=operation)
+        request = Request(workdir=self.workdir, uid=self.uid, closed_sessions=[], reset=reset, operation=operation)
         reply = self.exchange(request, deadline=deadline)
         self._reset_pending = False
         if reply.reset_changed:

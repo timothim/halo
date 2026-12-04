@@ -24,6 +24,9 @@ from halo.environments.tools.web_search import (
     web_search,
 )
 
+# The names of the tools that write a file and that edit one in place.
+WRITE_FILE_TOOL = "write_file"
+EDIT_FILE_TOOL = "edit_file"
 # What the file tools tell the model over each store: a simulated absolute-path filesystem, a persistent workspace.
 _SIMULATED_FILE_TEXTS = {
     "read": "Read the contents of a file.",
@@ -168,7 +171,7 @@ def _file_tools(
     )
     registry.register(
         NativeTool(
-            name="write_file",
+            name=WRITE_FILE_TOOL,
             description=texts["write"],
             parameters=[
                 ToolParameter("path", "string", texts["write_path"]),
@@ -336,7 +339,7 @@ def build_session_edit_tools(
     registry = NativeToolRegistry()
     registry.register(
         NativeTool(
-            name="edit_file",
+            name=EDIT_FILE_TOOL,
             description=(
                 "Replace one passage of a workspace file and keep the rest of the file as it is. old_text must "
                 "match the file exactly, indentation included, and occur exactly once."

@@ -1,8 +1,8 @@
-"""What a Lucide training set and its evaluation set may not share. Exact overlaps are refused: a task, a reference
-module or scenario, a seed, a prompt, a workspace file's content. Near duplicates are measured as the highest Jaccard
-similarity of word 5-gram sets between a training task and an evaluation task, each its prompt and workspace files
-together; the same measure over prompts alone and over single files is reported, never refused, because the tasks of
-a family share their wording and their test scaffolding."""
+"""What a Lucide training set and its evaluation set may not share. Each file must draw only on the reference modules
+and scenarios of its own split, and exact overlaps are refused: a task, a reference module or scenario, a seed, a
+prompt, a workspace file's content. Near duplicates are measured as the highest Jaccard similarity of word 5-gram sets
+between a training task and an evaluation task, each its prompt and workspace files together; the same measure over
+prompts alone and over single files is reported, never refused, because the tasks of a family share their wording."""
 
 import json
 import re
@@ -11,7 +11,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from halo.environments.tasks.coding.lucide.task_rows import ROW_COLUMNS
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.scenario_tasks import SCENARIOS
+from halo.environments.tasks.coding.lucide.task_rows import ROW_COLUMNS, TaskSplit
 
 # Words per shingle of the near-duplicate measure.
 SHINGLE_WORDS = 5
@@ -45,6 +47,24 @@ def _row_problems(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
         return [f"the {split} file holds no row"]
     missing = Counter(column for row in rows for column in ROW_COLUMNS if row.get(column) is None)
     return [f"{count} of {len(rows)} {split} rows lack the column {column!r}" for column, count in missing.items()]
+
+
+def _find_split(source: str) -> TaskSplit | None:
+    """The split of the reference module or scenario named ``source``; ``None`` for an unknown name or a module in
+    neither split."""
+    owner = REFERENCE_MODULES.get(source) or SCENARIOS.get(source)
+    return None if owner is None else owner.split
+
+
+def _misplaced_sources(rows: Sequence[Mapping[str, Any]], file: str, split: TaskSplit) -> list[str]:
+    """One finding per module or scenario the rows of ``file`` name that is not in ``split``."""
+    findings = []
+    for source in sorted({str(row["module"]) for row in rows}):
+        found = _find_split(source)
+        if found != split:
+            where = "in no split" if found is None else f"in the {found} split"
+            findings.append(f"the {file} file draws on {source}, which is {where}")
+    return findings
 
 
 def _distinct_texts(named_texts: list[tuple[str, str]]) -> dict[str, str]:
@@ -126,8 +146,9 @@ def require_separated(
     train: Sequence[Mapping[str, Any]], test: Sequence[Mapping[str, Any]], max_similarity: float
 ) -> SplitSeparation:
     """The separation of ``train`` from ``test``, rows as ``encode_task_row`` writes them. Raises ``ValueError``
-    listing every finding: an empty split or a missing column; else a shared task id, module, seed, prompt or
-    workspace file content, and two tasks more alike than ``max_similarity``."""
+    listing every finding: an empty split or a missing column; else a train row on a module or scenario outside the
+    train split or a test row on one outside the eval split, a shared task id, module, seed, prompt or workspace file
+    content, and two tasks more alike than ``max_similarity``."""
     if not 0.0 <= max_similarity <= 1.0:
         raise ValueError(f"max_similarity is a Jaccard similarity between 0 and 1, got {max_similarity}")
     problems = _row_problems(train, "train") + _row_problems(test, "test")
@@ -138,7 +159,8 @@ def require_separated(
         prompts=_nearest_pair(_text_shingles(_prompts(train)), _text_shingles(_prompts(test))),
         workspace_files=_nearest_pair(_text_shingles(_workspace_files(train)), _text_shingles(_workspace_files(test))),
     )
-    findings = _exact_overlaps(train, test)
+    findings = _misplaced_sources(train, "train", "train") + _misplaced_sources(test, "test", "eval")
+    findings += _exact_overlaps(train, test)
     nearest = separation.tasks
     if nearest is not None and nearest.similarity > max_similarity:
         findings.append(
@@ -147,7 +169,7 @@ def require_separated(
         )
     if findings:
         raise ValueError(
-            "the train and test Lucide tasks overlap; generate the test file with --split eval and seeds the train "
-            "file does not use:\n- " + "\n- ".join(findings)
+            "the train and test Lucide tasks are not kept apart; generate the train file with --split train and the "
+            "test file with --split eval, on seeds the train file does not use:\n- " + "\n- ".join(findings)
         )
     return separation

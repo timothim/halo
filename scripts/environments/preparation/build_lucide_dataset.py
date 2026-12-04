@@ -2,8 +2,9 @@
 """Build the dataset directory the Lucide training recipes read: a ``train`` split from a ``--split train`` task file
 and a ``test`` split from a ``--split eval`` one, both written by ``generate_lucide_tasks.py``.
 
-The two files are refused when they share a task, a reference module or scenario, a seed, a prompt or a workspace
-file's content, or when their two most similar tasks pass ``--max_similarity``. The printed summary (rows, tasks,
+The two files are refused when a file draws on a reference module or scenario outside its split (train for
+``--train``, eval for ``--test``), when they share a task, a module or scenario, a seed, a prompt or a workspace file's
+content, or when their two most similar tasks pass ``--max_similarity``. The printed summary (rows, tasks,
 families and modules per split, each file's sha256, the nearest tasks, prompts and files) is the separation log.
 
     python scripts/environments/preparation/build_lucide_dataset.py --train lucide-train.jsonl \\

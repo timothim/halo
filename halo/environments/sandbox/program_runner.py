@@ -4,10 +4,12 @@ reads one Request, and writes one Reply.
 Each session has its own directory and its own user. A program runs as that user, so it cannot signal the runner or
 reach another session, and every process of that user is killed when the run ends."""
 
+import contextlib
 import errno
 import functools
 import os
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,6 +38,8 @@ from halo.environments.sandbox.workspace import Owner, SessionPathError, Workspa
 COMMAND_NOT_FOUND = 127
 COMMAND_NOT_EXECUTABLE = 126
 DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
+# The world-writable directories every session's programs share in one sandbox.
+SHARED_WRITABLE_DIRS = ("/tmp", "/var/tmp", "/dev/shm")
 
 
 def kill_processes_of(uid: int) -> None:
@@ -136,13 +140,55 @@ def open_workspace(request: Request) -> tuple[Workspace, bool]:
     return workspace, True
 
 
+def remove_or_seal(directory: str) -> None:
+    """Delete the tree at ``directory``. What cannot be removed is closed to every user, since a later session may be
+    given the user that owned it."""
+    walk_tree(directory, remove=True)
+    try:
+        # No link is followed: in a shared directory another session can put one under a name just freed.
+        survivor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(directory)
+        return
+    try:
+        os.fchown(survivor, 0, 0)
+        os.fchmod(survivor, 0)
+    finally:
+        os.close(survivor)
+
+
+def remove_shared_entries_of(uid: int) -> None:
+    """Delete every entry ``uid`` owns at the top of the shared writable directories, with everything inside it, so
+    no later session finds what a closed one left there. No process of ``uid`` runs any more, and the sticky bit of
+    these directories keeps every other user from renaming its entries, so each name still holds the entry that was
+    checked."""
+    for directory in SHARED_WRITABLE_DIRS:
+        try:
+            with os.scandir(directory) as scan:
+                entries = list(scan)
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if info.st_uid != uid:
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                remove_or_seal(entry.path)
+            else:
+                with contextlib.suppress(OSError):
+                    os.unlink(entry.path)
+
+
 def handle(request: Request) -> Reply:
-    for workdir in request.closed_workdirs:
-        walk_tree(workdir, remove=True)
-        if os.path.lexists(workdir):
-            # What could not be removed is closed to every user, since a later session may get this one's.
-            os.chown(workdir, 0, 0, follow_symlinks=False)
-            os.chmod(workdir, 0)
+    for closed in request.closed_sessions:
+        remove_or_seal(closed.workdir)
+        remove_shared_entries_of(closed.uid)
 
     workspace, new_workspace = open_workspace(request)
     reset_changed = False

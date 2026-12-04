@@ -1,7 +1,7 @@
 """The library of reference modules Lucide's bug-fix tasks mutate: stdlib-only sources whose docstrings are the spec.
 
 Each module carries a seeded case generator, hand-picked edge cases and the source of the ``run(mod, case)`` that
-executes one case against it, and serves either the train or the held-out eval split. Cases and outputs are
+executes one case against it, and serves the train split, the held-out eval split or neither. Cases and outputs are
 built from literals, so they survive ``repr`` -> ``ast.literal_eval``.
 """
 
@@ -27,7 +27,9 @@ def _describe_call(case: Any) -> str:
 
 @dataclass(frozen=True)
 class ReferenceModule:
-    """One reference module: its source, how to draw and run a case, and which split it serves."""
+    """One reference module: its source, how to draw and run a case, and which split it serves. ``split`` is
+    ``None`` for a module in neither split: it shares a rule with a held-out module, and stays in the library only so
+    the rows already generated from it still grade."""
 
     name: str
     source: str
@@ -36,7 +38,7 @@ class ReferenceModule:
     run_source: str = FUNCTION_RUN_SOURCE
     describe_case: Callable[[Any], str] = _describe_call
     kind: Literal["functions", "class"] = "functions"
-    split: TaskSplit = "train"
+    split: TaskSplit | None = "train"
 
     @property
     def filename(self) -> str:

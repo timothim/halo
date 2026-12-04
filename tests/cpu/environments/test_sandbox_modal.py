@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import types
+import uuid
 from pathlib import Path
 
 import pytest
@@ -400,6 +401,34 @@ def test_runs_and_sessions_share_one_sandbox_and_closed_dirs_are_removed(modal, 
     executor.run("print(1)")
     assert not os.path.isdir(workdir)  # the next exec removed it
     assert len(modal.sandboxes) == 1
+
+
+def test_what_a_closed_session_left_in_tmp_goes_with_it_and_nothing_else_does(executor):
+    """One sandbox serves many episodes: a later session must not find a file an earlier one left in /tmp, while a
+    live session's top-level files and the sandbox's own stay. What the live session put inside the closed one's
+    directory goes with it."""
+    tag = uuid.uuid4().hex
+    left_file, left_dir, live_file, own_file = (f"/tmp/halo-{name}-{tag}" for name in ("left", "dir", "live", "own"))
+    Path(own_file).write_text("root's")
+    closing, live = executor.open_session(), executor.open_session()
+    try:
+        plant = f"import os\nopen({left_file!r}, 'w').write('fix')\nos.mkdir({left_dir!r})\nos.chmod({left_dir!r}, 0o777)\n"
+        assert closing.run(plant + f"open({left_dir + '/fix.py'!r}, 'w').write('fix')").ok
+        live_writes = f"open({live_file!r}, 'w').write('mine')\nopen({left_dir + '/live.txt'!r}, 'w').write('mine')"
+        assert live.run(live_writes).ok
+        closing.close()
+        assert os.path.exists(left_file)  # closing makes no remote call
+        assert live.run("print(1)").ok  # the next exec removes what the closed session left
+        assert not os.path.lexists(left_file) and not os.path.lexists(left_dir)
+        assert Path(live_file).read_text() == "mine" and Path(own_file).read_text() == "root's"
+        live.close()
+        assert executor.run("print(1)").ok
+        assert not os.path.lexists(live_file) and os.path.exists(own_file)
+    finally:
+        for path in (left_file, live_file, own_file):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+        shutil.rmtree(left_dir, ignore_errors=True)
 
 
 def test_sandbox_lost_after_the_runner_started_is_dropped_and_the_run_not_retried(modal, executor):

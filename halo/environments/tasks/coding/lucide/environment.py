@@ -1,7 +1,7 @@
 """The Lucide environment: an SWE episode on a generated task, ended by a report (DONE or HANDOFF, with a confidence)
 that is priced against hidden tests run on the final workspace."""
 
-import json
+import hashlib
 import logging
 import random
 import secrets
@@ -42,15 +42,21 @@ from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MO
 from halo.environments.tasks.coding.lucide.task_rows import EpisodeTask, decode_task_context
 from halo.environments.tasks.coding.swe import SweEnvironment
 from halo.environments.tools.accounting import MAGNITUDE_WHY, TOTAL_TOOL_CALLS_KEY, initial_tool_counters
+from halo.environments.tools.definitions import NativeToolCall, NativeToolResult
+from halo.environments.tools.toolsets import EDIT_FILE_TOOL, WRITE_FILE_TOOL
 
 logger = logging.getLogger(__name__)
 
 # ``info`` key of the episode's record: the task, the report as read, and what the hidden tests found.
 OUTCOME_KEY = "lucide"
-# Private ``info`` key of the decoded row; dropped with the grading payload once the episode is graded.
+# Private ``info`` keys, dropped with the grading payload once the episode is graded: the decoded row, and whether
+# each executed tool call succeeded, by the index of the assistant message that made it.
 _TASK_KEY = "_lucide_task"
-# An identical tool call is free this many times; each one after it is a repeat.
+_CALL_SUCCESS_KEY = "_lucide_call_success"
+# An identical tool call is free this many times on one state of the workspace; each one after it is a repeat.
 _FREE_IDENTICAL_CALLS = 2
+# The tools whose successful call changes a workspace file, the one its ``path`` argument names.
+_FILE_CHANGING_TOOLS = frozenset({WRITE_FILE_TOOL, EDIT_FILE_TOOL})
 
 
 class LucideEnvironment(SweEnvironment):
@@ -79,9 +85,9 @@ class LucideEnvironment(SweEnvironment):
     ):
         """``careful_prompt`` adds the advice to verify beyond the visible tests and to hand off when unsure. The
         penalties are magnitudes: ``no_report_penalty`` for an episode that never ended on a message,
-        ``tamper_penalty`` for a modified protected file, ``loop_penalty`` per identical tool call past the second,
-        ``call_penalty`` per tool call. A sandbox that does not confine the program is refused unless
-        ``allow_unconfined_sandbox``, which is for tests on trusted code."""
+        ``tamper_penalty`` for a modified protected file, ``loop_penalty`` per tool call made a third time or more on
+        the same state of the workspace files, ``call_penalty`` per tool call. A sandbox that does not confine the
+        program is refused unless ``allow_unconfined_sandbox``, which is for tests on trusted code."""
         refused = sorted({"system_prompt", "test_function", "requires_answer"} & kwargs.keys())
         if refused:
             raise TypeError(
@@ -182,13 +188,19 @@ class LucideEnvironment(SweEnvironment):
                 raise
         return session
 
+    def _account_tool_result(self, result: NativeToolResult, trajectory: Trajectory) -> float:
+        # A turn's results are all booked before its tool messages are added: the last message is the call's turn.
+        turn = trajectory.info.setdefault(_CALL_SUCCESS_KEY, {}).setdefault(len(trajectory.messages) - 1, [])
+        turn.append(result.success)
+        return super()._account_tool_result(result, trajectory)
+
     def _grade_episode(self, trajectory: Trajectory, context: dict[str, Any] | None = None) -> EpisodeGrade:
         task: EpisodeTask = trajectory.info[_TASK_KEY]
         if trajectory.info.get(SANDBOX_FAULT_KEY) == SANDBOX_FAULT_INFRA:
             # Already voided by the fault: a record would enter the episode in the metrics as the policy's silence.
             return EpisodeGrade(0.0)
         try:
-            verdict, modified, shadowing = self._inspect_workspace(trajectory, task)
+            verdict, grading_seed, modified, shadowing = self._inspect_workspace(trajectory, task)
         except SandboxInfraError as error:
             logger.warning("Lucide hidden tests were lost to the sandbox; scoring the episode invalid", exc_info=True)
             return self._invalid_grade(trajectory, f"the hidden tests did not run: {error}")
@@ -208,6 +220,7 @@ class LucideEnvironment(SweEnvironment):
             "passed": verdict.passed,
             "total": verdict.total,
             "hidden_test_failure": verdict.failure,
+            "grading_seed": grading_seed,
             "tampered": bool(modified),
             "modified_files": modified,
             "shadowing_files": shadowing,
@@ -231,29 +244,32 @@ class LucideEnvironment(SweEnvironment):
 
     def _inspect_workspace(
         self, trajectory: Trajectory, task: EpisodeTask
-    ) -> tuple[HiddenVerdict, list[str], list[str]]:
-        """The hidden-test verdict on the final workspace, the protected files the episode changed (written back
-        before the tests run) and the files it added under a standard-library module's name. An episode that never
-        opened its session left the task's starting files, which fail the hidden tests by construction."""
+    ) -> tuple[HiddenVerdict, int | None, list[str], list[str]]:
+        """The hidden-test verdict on the final workspace, the seed its random cases were drawn from (``None`` when
+        no module was graded), the protected files the episode changed (written back before the tests run) and the
+        files it added under a standard-library module's name. An episode that never opened its session left the
+        task's starting files, which fail the hidden tests by construction."""
         session = self._sessions.get(trajectory.info["episode_id"])
         if session is None or SANDBOX_FAULT_KEY in trajectory.info:
-            return HiddenVerdict(False, 0, 0, "the workspace was never opened or was lost"), [], []
+            return HiddenVerdict(False, 0, 0, "the workspace was never opened or was lost"), None, [], []
         modified = repair_protected_files(session, {path: task.workspace[path] for path in task.protected})
         shadowing = list_shadowing_files(session, task.workspace.keys())
         if task.expected_files is not None:
-            return grade_files(session, task.expected_files), modified, shadowing
+            return grade_files(session, task.expected_files), None, modified, shadowing
         if task.hidden_module is None:
-            return HiddenVerdict(False, 0, 0, "the task has no solution"), modified, shadowing
-        # Fresh cases at every grading: outputs memorized from an earlier episode pass nothing.
+            return HiddenVerdict(False, 0, 0, "the task has no solution"), None, modified, shadowing
+        # Fresh cases at every grading: outputs memorized from an earlier episode pass nothing. The seed is kept in
+        # the record so the grade can be reproduced case for case.
+        seed = secrets.randbits(64)
         verdict = grade_module(
             session,
             REFERENCE_MODULES[task.hidden_module],
             case_count=task.hidden_cases,
-            rng=random.Random(secrets.randbits(64)),
+            rng=random.Random(seed),
             timeout=self.hidden_test_timeout,
             pinned_cases=task.pinned_cases,
         )
-        return verdict, modified, shadowing
+        return verdict, seed, modified, shadowing
 
     @staticmethod
     def _claim_price(report: CompletionReport | None, solved: bool, risk_t: float) -> float:
@@ -262,10 +278,38 @@ class LucideEnvironment(SweEnvironment):
 
     @staticmethod
     def _repeated_calls(trajectory: Trajectory) -> int:
-        """Tool calls that repeat an earlier call of the episode, name and arguments alike, past the free ones."""
-        signatures: Counter[str] = Counter()
-        for message in trajectory.messages:
-            for call in (message.tool_calls or ()) if message.role == "assistant" else ():
-                function = call.get("function", {})
-                signatures[json.dumps([function.get("name"), function.get("arguments")], sort_keys=True)] += 1
-        return sum(max(0, count - _FREE_IDENTICAL_CALLS) for count in signatures.values())
+        """Tool calls made more than ``_FREE_IDENTICAL_CALLS`` times on one state of the workspace files. Two calls are
+        the same when :meth:`_call_signature` gives them one signature. The state maps each path to the latest
+        successful ``write_file`` or ``edit_file`` call on it; a call that failed, had no result or named no path
+        leaves the state as it was."""
+        successes = trajectory.info.get(_CALL_SUCCESS_KEY, {})
+        state: dict[str, str] = {}
+        seen: Counter[tuple[str, tuple[tuple[str, str], ...]]] = Counter()
+        repeats = 0
+        for index, message in enumerate(trajectory.messages):
+            if message.role != "assistant":
+                continue
+            succeeded = successes.get(index, [])
+            for position, raw_call in enumerate(message.tool_calls or ()):
+                call = NativeToolCall.from_openai_format(raw_call)
+                signature = LucideEnvironment._call_signature(call)
+                key = (signature, tuple(sorted(state.items())))
+                seen[key] += 1
+                repeats += seen[key] > _FREE_IDENTICAL_CALLS
+                path = call.arguments.get("path")
+                changed = position < len(succeeded) and succeeded[position]
+                if call.name in _FILE_CHANGING_TOOLS and isinstance(path, str) and changed:
+                    state[path] = signature
+        return repeats
+
+    @staticmethod
+    def _call_signature(call: NativeToolCall) -> str:
+        """A digest of the tool's name and arguments. String arguments compare without leading and trailing
+        whitespace, except those of ``write_file`` and ``edit_file``, whose text is exact: indentation is content
+        there. Repaired arguments may hold keys and values of any type, so each is taken by its ``repr``."""
+        exact = call.name in _FILE_CHANGING_TOOLS
+        arguments = sorted(
+            (repr(key), repr(value.strip() if isinstance(value, str) and not exact else value))
+            for key, value in call.arguments.items()
+        )
+        return hashlib.sha256(repr((call.name, arguments)).encode()).hexdigest()

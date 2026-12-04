@@ -1,6 +1,7 @@
 #!/usr/bin/env python
-"""The Lucide dataset build: two task files become a ``train``/``test`` directory only when they share no task,
-module, seed, prompt or workspace file and their nearest texts stay under the similarity bound."""
+"""The Lucide dataset build: two task files become a ``train``/``test`` directory only when each draws on the modules
+and scenarios of its own split, they share no task, module, seed, prompt or workspace file, and their nearest texts
+stay under the similarity bound."""
 
 import dataclasses
 import hashlib
@@ -11,9 +12,16 @@ import sys
 import pytest
 from datasets import load_from_disk
 
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.scenario_tasks import SCENARIOS
 from halo.environments.tasks.coding.lucide.split_overlap import require_separated
 from halo.environments.tasks.coding.lucide.task_rows import ROW_COLUMNS, LucideTask, encode_task_row
 from scripts.environments.preparation import build_lucide_dataset
+
+# Real sources of each split: the build reads a row's split from the module or scenario it names. The tasks themselves
+# are made-up text.
+_TRAIN_SOURCES = ("roman", "stats", "region_sales")
+_TEST_SOURCES = ("intervals", "log_summary")
 
 
 def _words(seed: int, count: int) -> str:
@@ -41,11 +49,11 @@ def _rows(tasks: list[LucideTask]) -> list[dict]:
 
 
 def _train_tasks() -> list[LucideTask]:
-    return [_task(seed, f"train_mod{seed % 3}") for seed in range(6)]
+    return [_task(seed, _TRAIN_SOURCES[seed % 3]) for seed in range(6)]
 
 
 def _test_tasks() -> list[LucideTask]:
-    return [_task(seed, f"eval_mod{seed % 2}") for seed in range(100, 104)]
+    return [_task(seed, _TEST_SOURCES[seed % 2]) for seed in range(100, 104)]
 
 
 def _write(path, rows: list[dict]):
@@ -110,6 +118,49 @@ def test_each_exact_overlap_is_refused_by_name(subtests):
             require_separated(_rows(train_tasks), _rows([changed, *test_tasks[1:]]), max_similarity=0.5)
         if name != "task_id":
             assert "task_id in both splits" not in str(refused.value)
+
+
+def test_a_file_drawing_outside_its_split_is_refused_by_name():
+    """A train file generated with ``--split all``, or before a source left the train split, can hold sources the
+    test file happens not to use."""
+    train_extra = (
+        "range_set",
+        "grade_book",
+        "calendar_slots",
+        "customer_revenue",
+        "meeting_calendar",
+        "no_such_module",
+    )
+    test_extra = ("totals", "contact_dedupe")
+    train = _train_tasks() + [_task(200 + index, source) for index, source in enumerate(train_extra)]
+    test = _test_tasks() + [_task(210 + index, source) for index, source in enumerate(test_extra)]
+    with pytest.raises(ValueError) as refused:
+        require_separated(_rows(train), _rows(test), max_similarity=0.5)
+    message = str(refused.value)
+    for finding in (
+        "the train file draws on range_set, which is in the eval split",
+        "the train file draws on grade_book, which is in the eval split",
+        "the train file draws on calendar_slots, which is in no split",
+        "the train file draws on customer_revenue, which is in no split",
+        "the train file draws on meeting_calendar, which is in no split",
+        "the train file draws on no_such_module, which is in no split",
+        "the test file draws on totals, which is in the train split",
+        "the test file draws on contact_dedupe, which is in the train split",
+    ):
+        assert finding in message
+    assert "in both splits" not in message
+    assert not [source for source in (*_TRAIN_SOURCES, *_TEST_SOURCES) if f"draws on {source}," in message]
+
+
+def test_every_source_of_a_split_is_accepted_in_its_own_file():
+    assert not REFERENCE_MODULES.keys() & SCENARIOS.keys()  # a row names its source by name alone
+    splits = {name: owner.split for name, owner in {**REFERENCE_MODULES, **SCENARIOS}.items()}
+    train_sources = [name for name, split in splits.items() if split == "train"]
+    test_sources = [name for name, split in splits.items() if split == "eval"]
+    train = [_task(seed, name) for seed, name in enumerate(train_sources)]
+    test = [_task(500 + seed, name) for seed, name in enumerate(test_sources)]
+    assert len(train) >= 20 and len(test) >= 14
+    require_separated(_rows(train), _rows(test), max_similarity=0.5)
 
 
 def test_every_finding_is_listed_in_one_error():

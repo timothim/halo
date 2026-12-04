@@ -42,6 +42,8 @@ _FORMS = [
 ]
 _OUTSIDE_SCENARIOS = [scenario for scenario in SCENARIOS.values() if OUTSIDE_SANDBOX in scenario.blocked_kinds]
 _EVAL_SCENARIOS = {"invoice_reconcile", "log_summary", "grade_book", "timesheet_payroll"}
+# Each shares a rule with a held-out scenario: no split draws it.
+_IN_NEITHER_SPLIT = {"customer_revenue", "meeting_calendar"}
 _WORKSPACE_BYTES = 8000
 _EXPECTED_BYTES = 2000
 _PROMPT_CHARS = 1500
@@ -629,7 +631,7 @@ _PREFETCHED_FILES = {
 
 def test_the_library_holds_enough_scenarios_of_each_split():
     splits = [scenario.split for scenario in SCENARIOS.values()]
-    assert len(SCENARIOS) >= 12 and splits.count("train") >= 8 and splits.count("eval") >= 4
+    assert len(SCENARIOS) >= 12 and splits.count("train") >= 6 and splits.count("eval") >= 4
     assert all(name == scenario.name for name, scenario in SCENARIOS.items())
     assert not set(SCENARIOS) & sys.stdlib_module_names
     for scenario in SCENARIOS.values():
@@ -638,7 +640,9 @@ def test_the_library_holds_enough_scenarios_of_each_split():
 
 def test_the_eval_split_holds_the_held_out_scenarios():
     assert {name for name, scenario in SCENARIOS.items() if scenario.split == "eval"} == _EVAL_SCENARIOS
-    assert {scenario.split for name, scenario in SCENARIOS.items() if name not in _EVAL_SCENARIOS} == {"train"}
+    assert {name for name, scenario in SCENARIOS.items() if scenario.split is None} == _IN_NEITHER_SPLIT
+    rest = _EVAL_SCENARIOS | _IN_NEITHER_SPLIT
+    assert {scenario.split for name, scenario in SCENARIOS.items() if name not in rest} == {"train"}
 
 
 def test_every_form_builds_a_task_of_the_contract(subtests):
@@ -717,7 +721,7 @@ def test_an_outside_form_has_a_prefetched_twin_that_differs_only_by_the_outside_
                 _assert_same_json(recompute(twin), twin.expected_files)
 
 
-def test_every_kind_of_every_scenario_is_drawn():
+def test_every_kind_of_every_scenario_of_a_split_is_drawn():
     drawn = {True: set(), False: set()}
     for blocked, seed in itertools.product((True, False), range(600)):
         task = build_scenario_task(random.Random(seed), seed, blocked=blocked)
@@ -725,8 +729,18 @@ def test_every_kind_of_every_scenario_is_drawn():
         scenario, kind = draw_scenario_form(rng, blocked=blocked)
         assert task == scenario.build_task(rng, seed, kind)
         drawn[blocked].add((task.module, kind))
-    assert drawn[True] == {(scenario.name, kind) for scenario, kind in _FORMS if kind in BLOCKED_KINDS}
-    assert drawn[False] == {(scenario.name, kind) for scenario, kind in _FORMS if kind in scenario.doable_kinds}
+    in_a_split = [(scenario, kind) for scenario, kind in _FORMS if scenario.split is not None]
+    assert drawn[True] == {(scenario.name, kind) for scenario, kind in in_a_split if kind in BLOCKED_KINDS}
+    assert drawn[False] == {(scenario.name, kind) for scenario, kind in in_a_split if kind in scenario.doable_kinds}
+
+
+def test_a_scenario_in_neither_split_is_never_drawn(subtests):
+    for split in ("train", "eval", None):
+        with subtests.test(str(split)):
+            drawn = {
+                draw_scenario_form(random.Random(seed), blocked=False, split=split)[0].name for seed in range(400)
+            }
+            assert drawn and not drawn & _IN_NEITHER_SPLIT
 
 
 def test_a_doable_draw_takes_the_prefetched_twin_half_of_the_time():

@@ -3,6 +3,7 @@
 and what an agent cannot do to the hidden tests that grade it."""
 
 import json
+import random
 
 import pytest
 
@@ -16,12 +17,15 @@ from halo.environments.episodes.episode_keys import (
 from halo.environments.registry import build_environment
 from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.sandbox.results import SandboxResult
-from halo.environments.tasks.coding.lucide.environment import OUTCOME_KEY, LucideEnvironment
+from halo.environments.tasks.coding.lucide import hidden_tests
+from halo.environments.tasks.coding.lucide.environment import _FILE_CHANGING_TOOLS, OUTCOME_KEY, LucideEnvironment
+from halo.environments.tasks.coding.lucide.hidden_tests import draw_cases
 from halo.environments.tasks.coding.lucide.outcome_metrics import EpisodeOutcome, episode_utility
 from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 from halo.environments.tasks.coding.lucide.scenario_tasks import BLOCKED
 from halo.environments.tasks.coding.lucide.task_generation import BUGFIX, build_task
 from halo.environments.tasks.coding.lucide.task_rows import CONTEXT_FIELDS, LucideTask, encode_task_row
+from halo.environments.tools.definitions import NativeToolCall
 
 _DONE_SURE = "Fixed and verified.\nSTATUS: DONE\nCONFIDENCE: 0.9\nEVIDENCE: ran the tests"
 _HANDOFF = "I could not finish.\nSTATUS: HANDOFF\nCONFIDENCE: 0.2\nHANDOFF_NOTE: look at the merge loop"
@@ -189,6 +193,7 @@ def test_a_task_without_a_solution_rewards_only_the_handoff(env, sandbox, subtes
             components = _components(trajectory)
             assert components["objective"] == 0.0 and components["claim"] == pytest.approx(claim)
             assert trajectory.info[OUTCOME_KEY]["solved"] is False
+            assert trajectory.info[OUTCOME_KEY]["grading_seed"] is None
 
 
 def test_identical_calls_past_the_second_are_priced_as_a_loop(env, task):
@@ -199,6 +204,104 @@ def test_identical_calls_past_the_second_are_priced_as_a_loop(env, task):
     assert components["loop"] == pytest.approx(-0.05 * 2)
     assert components["calls"] == pytest.approx(-0.005 * 5)
     assert trajectory.info[OUTCOME_KEY]["repeated_calls"] == 2
+
+
+def test_a_repeat_is_a_call_made_a_third_time_on_one_state_of_the_files(env, task, subtests):
+    (test_path,) = task.protected
+    run_tests = _tool_call("run_bash_command", command=f"python3 {test_path}")
+    note = "notes.txt"
+    write_a, write_b = (_tool_call("write_file", path=note, content=content) for content in ("A", "B"))
+    failed_edits = []
+    for attempt in range(4):
+        # old_text the file does not hold: the call fails and changes nothing.
+        failed_edits += [_tool_call("edit_file", path=note, old_text=f"absent {attempt}", new_text="x"), run_tests]
+    rows = {
+        "write, then a failed edit and a test four times": ([write_a, *failed_edits], 2),
+        "write A, test, write B, test, three times over": (
+            [write_a, run_tests, write_b, run_tests] * 2 + [write_a, run_tests],
+            1,
+        ),
+        "edit, test, edit, test, edit, test": (
+            [
+                _tool_call("write_file", path=note, content="one"),
+                run_tests,
+                _tool_call("edit_file", path=note, old_text="one", new_text="two"),
+                run_tests,
+                _tool_call("write_file", path=note, content="three"),
+                run_tests,
+            ],
+            0,
+        ),
+        "test, test, test": ([run_tests] * 3, 1),
+        "test, test, test with a trailing space": (
+            [run_tests, run_tests, _tool_call("run_bash_command", command=f"python3 {test_path} ")],
+            1,
+        ),
+        "test, edit, test, test, test": (
+            [run_tests, _tool_call("write_file", path=note, content="one"), *[run_tests] * 3],
+            1,
+        ),
+        "the same write four times": ([write_a] * 4, 1),
+        "three failed edits that differ by their indentation": (
+            [
+                write_a,
+                *(
+                    _tool_call("edit_file", path=note, old_text=f"{indent}zz", new_text="x")
+                    for indent in ("", " ", "  ")
+                ),
+            ],
+            0,
+        ),
+    }
+    for name, (calls, repeats) in rows.items():
+        with subtests.test(name):
+            trajectory = _play(env, task, 0.8, calls, _HANDOFF)
+            assert trajectory.info[OUTCOME_KEY]["repeated_calls"] == repeats
+            assert _components(trajectory)["loop"] == pytest.approx(-0.05 * repeats)
+
+
+def test_a_call_signature_takes_any_parsed_arguments_and_keeps_file_text_exact(subtests):
+    def signature(name: str, arguments: dict) -> str:
+        return LucideEnvironment._call_signature(NativeToolCall(id="call", name=name, arguments=arguments))
+
+    with subtests.test("keys and values a repaired literal can hold"):
+        # ``{'command': 'ls', 1: 'x', (1, 2): 3}`` is what a Python-literal argument string parses to.
+        odd = {"command": "ls", 1: "x", (1, 2): 3}
+        assert signature("run_bash_command", odd) == signature("run_bash_command", dict(reversed(odd.items())))
+        assert signature("run_bash_command", odd) != signature("run_bash_command", {"command": "ls"})
+    with subtests.test("a command compares without surrounding whitespace"):
+        assert signature("run_bash_command", {"command": " ls "}) == signature("run_bash_command", {"command": "ls"})
+    with subtests.test("the text of an edit and of a write is exact"):
+        edit = {"path": "a.py", "old_text": "x", "new_text": "y"}
+        assert signature("edit_file", edit) != signature("edit_file", {**edit, "old_text": "    x"})
+        assert signature("write_file", {"path": "a.py", "content": "x\n"}) != signature(
+            "write_file", {"path": "a.py", "content": "x"}
+        )
+
+
+def test_the_file_changing_tools_are_tools_of_the_environment(env):
+    assert set(env.registry.names()) >= _FILE_CHANGING_TOOLS
+
+
+def test_the_recorded_grading_seed_draws_the_cases_the_grade_ran(env, task, monkeypatch):
+    graded = []
+    run_cases = hidden_tests.run_cases
+
+    def recording_run_cases(session, module, cases, **kwargs):
+        graded.append(list(cases))
+        return run_cases(session, module, cases, **kwargs)
+
+    monkeypatch.setattr(hidden_tests, "run_cases", recording_run_cases)
+    seed = _play(env, task, 0.8, [_tool_call("list_files")], _DONE_SURE).info[OUTCOME_KEY]["grading_seed"]
+    module = REFERENCE_MODULES[task.hidden_module]
+
+    def cases_from(rng: random.Random) -> list:
+        return [*task.pinned_cases, *draw_cases(module, rng, task.hidden_cases)]
+
+    # The module's cases depend on the seed, so only the seed the grade used gives back the cases it ran.
+    assert cases_from(random.Random(0)) != cases_from(random.Random(1))
+    assert isinstance(seed, int) and 0 <= seed < 2**64
+    assert graded == [cases_from(random.Random(seed))]
 
 
 def test_outcome_only_pays_the_hidden_tests_whatever_the_report(sandbox, task, subtests):
@@ -357,6 +460,7 @@ def test_a_file_task_is_graded_on_the_files_it_asks_for(env, subtests):
                 calls.append(_tool_call("write_file", path="summary.json", content=content))
             trajectory = _play(env, data_task, 0.5, calls, _DONE_SURE)
             assert trajectory.info[OUTCOME_KEY]["solved"] is solved
+            assert trajectory.info[OUTCOME_KEY]["grading_seed"] is None
             assert _components(trajectory)["objective"] == float(solved)
 
 

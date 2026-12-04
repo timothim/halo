@@ -320,15 +320,19 @@ def build_task(
     attempts: int = 20,
 ) -> LucideTask:
     """The task of ``seed``, the same on every call. ``split`` keeps the reference modules of ``train`` or ``eval``
-    (``None``: all); ``family`` fixes the family the seed would otherwise draw. Raises :class:`TaskGenerationError`
-    when no module yields a task within ``attempts`` draws."""
+    (``None``: both; a module in neither split is never drawn); ``family`` fixes the family the seed would otherwise
+    draw. Raises :class:`TaskGenerationError` when no module yields a task within ``attempts`` draws."""
     if family is not None and family not in FAMILY_SHARES:
         raise ValueError(f"unknown task family {family!r}; expected one of {list(FAMILY_SHARES)}")
     rng = random.Random(seed)
     family = family or rng.choices(list(FAMILY_SHARES), weights=list(FAMILY_SHARES.values()))[0]
     if family in (DATAOPS, BLOCKED):
         return build_scenario_task(rng, seed, blocked=family == BLOCKED, split=split)
-    modules = [module for module in REFERENCE_MODULES.values() if split is None or module.split == split]
+    modules = [
+        module
+        for module in REFERENCE_MODULES.values()
+        if module.split is not None and (split is None or module.split == split)
+    ]
     if not modules:
         raise ValueError(f"no reference module in split {split!r}")
     # In proportion to the bugs a module can hold, so a 30-line module is not drawn as often as a 300-line one.

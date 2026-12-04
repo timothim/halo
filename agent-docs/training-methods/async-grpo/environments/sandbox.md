@@ -141,7 +141,7 @@ Each session runs as its own user in a directory only that user can enter.
 - It cannot make the backend write or read through a link, directory or FIFO it put in a file's place. The next run reports a runtime error (`working directory tampered`), a file write raises `ValueError`, and a read returns `None`.
 - It cannot leave a file, a replaced build or an extended attribute in its working directory to the next test of a batch: the reset takes it away ([Using it from Python](#using-it-from-python)).
 
-World-writable directories of the image, such as `/tmp`, stay shared between sessions. The image must run as root.
+`/tmp`, `/var/tmp` and `/dev/shm` stay shared between the open sessions. When a session closes, the exec that removes its directory also removes every entry its user owns at the top of those three, with everything inside it, so a later session does not find what a closed one left. Top-level entries of other users stay, but a file another session put inside a directory the closed user owned goes with that directory. What cannot be removed is handed to root and closed to every user, as a closed session's own directory is. The image must run as root.
 
 **When something fails**
 

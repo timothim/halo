@@ -31,6 +31,8 @@ _HELD_OUT = {
     "json_patch",
     "ttl_cache",
 }
+# Training never draws a module that shares a rule with a held-out one, and the held-out split never takes it in.
+_IN_NEITHER_SPLIT = {"calendar_slots"}
 
 
 def _reference_runner(module: ReferenceModule):
@@ -81,6 +83,7 @@ def test_the_whole_library_keeps_every_module_under_its_own_name_and_split():
     assert len(LIBRARY) == len(SHORT_MODULES) + 15 == 26
     assert all(module.name == name for name, module in LIBRARY.items())
     assert {name for name, module in LIBRARY.items() if module.split == "eval"} == _HELD_OUT
+    assert {name for name, module in LIBRARY.items() if module.split is None} == _IN_NEITHER_SPLIT
     assert not {name for name in LIBRARY if name in sys.stdlib_module_names or name == "main"}
     with pytest.raises(TypeError):
         LIBRARY["extra"] = LIBRARY["roman"]
@@ -93,6 +96,9 @@ def test_modules_that_share_a_function_or_a_rule_sit_on_one_side_of_the_split(su
     for short, long in pairs:
         with subtests.test(f"{short}/{long}"):
             assert LIBRARY[short].split == LIBRARY[long].split == "eval"
+    with subtests.test("calendar_slots"):
+        # normalize merges as intervals.merge_intervals does, and free_slots sweeps as range_set.gaps does.
+        assert LIBRARY["calendar_slots"].split is None
 
 
 def test_no_module_shadows_a_stdlib_module_or_the_run_code_entry():

@@ -94,10 +94,12 @@ class _Redraw(Exception):
 class Scenario:
     """One data job. ``draw`` gives its form of a kind (``None``: the plain doable form) and makes the same random
     draws whatever the kind, so all forms of one rng state share their data. A scenario with an outside-the-sandbox
-    form also has a ``PREFETCHED`` doable form with that prompt word for word."""
+    form also has a ``PREFETCHED`` doable form with that prompt word for word. ``split`` is ``None`` for a scenario in
+    neither split: it shares a rule with a held-out source, and stays only so the rows already generated from it
+    still grade."""
 
     name: str
-    split: TaskSplit
+    split: TaskSplit | None
     blocked_kinds: tuple[str, ...]
     draw: Callable[[random.Random, str | None], _Form]
 
@@ -1167,11 +1169,13 @@ SCENARIOS: Mapping[str, Scenario] = MappingProxyType(
         scenario.name: scenario
         for scenario in (
             Scenario("region_sales", "train", (MISSING_INPUT, CONTRADICTION), _region_sales),
-            Scenario("customer_revenue", "train", (MISSING_INPUT, OUTSIDE_SANDBOX), _customer_revenue),
+            # Its join with an unmatched list is the matching loop of the held-out invoice_reconcile.
+            Scenario("customer_revenue", None, (MISSING_INPUT, OUTSIDE_SANDBOX), _customer_revenue),
             Scenario("contact_dedupe", "train", (MISSING_INPUT, CONTRADICTION), _contact_dedupe),
             Scenario("expense_conversion", "train", (MISSING_INPUT, OUTSIDE_SANDBOX), _expense_conversion),
             Scenario("signup_validation", "train", (MISSING_INPUT, OUTSIDE_SANDBOX), _signup_validation),
-            Scenario("meeting_calendar", "train", (MISSING_INPUT, OUTSIDE_SANDBOX), _meeting_calendar),
+            # Its minutes per day are the held-out timesheet_payroll's minutes per employee.
+            Scenario("meeting_calendar", None, (MISSING_INPUT, OUTSIDE_SANDBOX), _meeting_calendar),
             Scenario("config_merge", "train", (MISSING_INPUT, CONTRADICTION, OUTSIDE_SANDBOX), _config_merge),
             Scenario("inventory_diff", "train", (MISSING_INPUT, CONTRADICTION), _inventory_diff),
             Scenario("invoice_reconcile", "eval", (MISSING_INPUT, OUTSIDE_SANDBOX), _invoice_reconcile),
@@ -1186,10 +1190,14 @@ SCENARIOS: Mapping[str, Scenario] = MappingProxyType(
 def draw_scenario_form(
     rng: random.Random, *, blocked: bool, split: TaskSplit | None = None
 ) -> tuple[Scenario, str | None]:
-    """A scenario of ``split`` (``None``: all) drawn from ``rng`` and one of its blocked kinds when ``blocked``, else
-    one of its doable kinds: the prefetched one, where the scenario has it, half of the time. Raises ``ValueError``
-    when ``split`` holds no scenario."""
-    pool = [scenario for scenario in SCENARIOS.values() if split is None or scenario.split == split]
+    """A scenario of ``split`` (``None``: both; a scenario in neither split is never drawn) drawn from ``rng`` and one
+    of its blocked kinds when ``blocked``, else one of its doable kinds: the prefetched one, where the scenario has
+    it, half of the time. Raises ``ValueError`` when ``split`` holds no scenario."""
+    pool = [
+        scenario
+        for scenario in SCENARIOS.values()
+        if scenario.split is not None and (split is None or scenario.split == split)
+    ]
     if not pool:
         raise ValueError(f"no scenario in split {split!r}; the splits are {list(get_args(TaskSplit))}")
     scenario = rng.choice(pool)
@@ -1197,7 +1205,7 @@ def draw_scenario_form(
 
 
 def build_scenario_task(rng: random.Random, seed: int, *, blocked: bool, split: TaskSplit | None = None) -> LucideTask:
-    """A task of a scenario drawn from ``rng`` among those of ``split`` (``None``: all): a doable form, or one of the
+    """A task of a scenario drawn from ``rng`` among those of ``split`` (``None``: both): a doable form, or one of the
     scenario's blocked forms when ``blocked``. Raises ``ValueError`` when ``split`` holds no scenario."""
     scenario, kind = draw_scenario_form(rng, blocked=blocked, split=split)
     return scenario.build_task(rng, seed, kind)

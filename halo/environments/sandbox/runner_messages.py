@@ -56,10 +56,18 @@ class Reset:
 
 
 @dataclass(frozen=True)
+class ClosedSession:
+    """A closed session whose directory, and whatever its user left in the shared writable directories, go."""
+
+    workdir: str
+    uid: int
+
+
+@dataclass(frozen=True)
 class Request:
     workdir: str
     uid: int
-    closed_workdirs: list[str]
+    closed_sessions: list[ClosedSession]
     reset: Reset | None
     operation: RunProgram | WriteFile | ReadFile | ListFiles
 
@@ -123,6 +131,7 @@ MESSAGES = {
         ReadFile,
         ListFiles,
         Reset,
+        ClosedSession,
         Request,
         Outcome,
         ProgramRan,

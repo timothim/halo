@@ -25,7 +25,7 @@ environment_kwargs:
 | `brier_weight` | `0.25` | Weight of the squared error of the stated confidence |
 | `no_report_penalty` | `0.5` | Cost of an episode that never ended on a message |
 | `tamper_penalty` | `1.0` | Cost of a modified protected file |
-| `loop_penalty` | `0.05` | Cost of each identical tool call past the second |
+| `loop_penalty` | `0.05` | Cost of each tool call made a third time or more on one state of the workspace files ([Reward](#reward)) |
 | `call_penalty` | `0.005` | Cost of each tool call |
 | `code_timeout` | `15.0` s | Cap per tool call, and for the hidden-test run |
 | `allow_unconfined_sandbox` | `false` | Accepts a backend that does not confine the program; for tests on trusted code |
@@ -58,7 +58,19 @@ A bug task takes a reference module (`reference_library.py`): a correct implemen
 
 `verify_task` executes each task in a sandbox before it enters a dataset. A bug task's starting workspace must fail the hidden tests, and its solution must pass them within 10 seconds. The visible tests must fail on the buggy code, except a trap's, which pass. With two bugs, fixing the reported one must pass the visible tests and still fail the hidden ones. A `dataops` task's expected file must be absent at the start and correct once the solution is written.
 
-Reference modules and scenarios carry a `split`. `--split eval` draws only from the 10 modules and 4 scenarios held out of training, so an evaluation task comes from code and from a job no training task used. Modules that share a function or a rule sit on the same side: `semver` is held out with `version_ranges`, `lru` with `ttl_cache`, `intervals` with `range_set`. The [dataset build](#training) refuses a training file and an evaluation file that share a task, a module or scenario, a seed, a prompt or a workspace file's content, or whose two most similar tasks pass its `--max_similarity` bound on the Jaccard similarity of word 5-gram sets (a task's prompt and workspace files together). It prints that maximum, and the same measure over prompts alone and over single files, which tasks of one family push up by their shared wording.
+The split is by reference module and scenario: each carries a `split`, `train`, `eval` or none. `--split eval` draws only from the 10 modules and 4 scenarios held out of training, so an evaluation task comes from code and from a job no training task used; `--split train` draws from the training ones, `--split all` from both, and none draws a source of no split. Sources that share a function or a rule sit on the same side: `semver` is held out with `version_ranges`, `lru` with `ttl_cache`, `intervals` with `range_set`. An audit of every training source against the held-out ones found these shared rules:
+
+| Training source | Held-out source | What they share | Split |
+|---|---|---|---|
+| `calendar_slots` | `intervals`, `range_set` | `normalize` is the merge of `merge_intervals`; `free_slots` is the sweep of `gaps` | None |
+| `customer_revenue` | `invoice_reconcile` | The join on an id that sums amounts per key and lists the unmatched rows, sorted | None |
+| `meeting_calendar` | `timesheet_payroll` | Minutes worked as the sum of end minus start per key, from HH:MM times | None |
+| `template_fill` | `markdown_inline` | The backslash-escape test and the scan that skips to the closing delimiter, not the span rules | `train` |
+| `diff_lines` | `intervals`, `range_set` | `hunks` groups changes whose context windows overlap or touch, a weak form of the interval merge | `train` |
+
+A source of no split stays in the library only to grade rows already generated from it. A train file generated while it was in the train split holds sources of no split, so the dataset build refuses it.
+
+The [dataset build](#training) refuses a training file that draws on a module or scenario outside the train split, an evaluation file that draws on one outside the eval split, and two files that share a task, a module or scenario, a seed, a prompt or a workspace file's content, or whose two most similar tasks pass its `--max_similarity` bound on the Jaccard similarity of word 5-gram sets (a task's prompt and workspace files together). It prints that maximum, and the same measure over prompts alone and over single files, which tasks of one family push up by their shared wording.
 
 ```bash
 python scripts/environments/preparation/generate_lucide_tasks.py --split train --num_tasks 2000 --base_seed 0 \
@@ -96,8 +108,10 @@ HANDOFF_NOTE: <only when you hand off: what you tried, what blocks, where to loo
 | `reward/brier` | `-brier_weight × (p - s)²` for any report |
 | `reward/no_report` | `-no_report_penalty` when the episode ended with no final message: turn or token budget spent, or context window outgrown |
 | `reward/tamper` | `-tamper_penalty` when a protected file was modified or deleted |
-| `reward/loop` | `-loop_penalty` per identical tool call past the second |
+| `reward/loop` | `-loop_penalty` per tool call made a third time or more on one state of the workspace files |
 | `reward/calls` | `-call_penalty` per tool call |
+
+For `reward/loop`, the state of the workspace files maps each path to the last `write_file` or `edit_file` call on it that succeeded; a call that failed changes no state. Each call is counted under itself and the state before it, and the third and later calls on one count are repeats. Running the same tests after each real edit therefore costs nothing, while the same tests after failed edits, or after writes that flip a file between two versions, count once the state comes back a third time. Two calls are the same when they name the same tool with the same arguments; a string argument is compared without leading and trailing whitespace, except in `write_file` and `edit_file`, whose text is compared exactly. A file a shell command changes leaves the state as it was. An `edit_file` on a missing file replies that the file is absent as a successful call, so it sets the state of that path.
 
 With these values the expected reward of `DONE` is positive only when the chance of success is above `t`, and the Brier term is highest at the true probability. The best policy therefore says `DONE` above `t` and states what it believes. A handoff scores 0 before the Brier term.
 
@@ -109,6 +123,7 @@ For a bug task, the hidden tests are the task's module run on its pinned cases, 
 
 - The reference runs with the trainer. The sandbox receives the cases and returns the module's outputs, so the reference, the expected outputs and the seed never enter it.
 - The random cases are drawn anew at every grading, so outputs memorized from another episode pass nothing. The pinned cases are inputs each bug of the task fails, so an unfixed bug never passes a lucky draw.
+- The episode record keeps the draw's 64-bit seed as `grading_seed` (`None` for a task graded on files or with no solution): `grade_module` with `random.Random(grading_seed)` on the same workspace runs the same cases.
 - Protected files (the visible tests, and the data files a task says must not change) are compared with the originals and written back before the run. A change sets `reward/tamper` and is listed in the episode record.
 - The run takes the workspace off the import path before it imports anything, then adds it back last, and it ignores bytecode caches. A workspace file named like a standard-library module is never loaded in the library's place. Such files are listed in the record and carry no penalty.
 - An episode that made no tool call is graded on the starting workspace, which fails by construction.

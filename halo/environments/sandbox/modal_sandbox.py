@@ -22,7 +22,7 @@ from halo.environments.sandbox.limits import (
     ProgramLimits,
 )
 from halo.environments.sandbox.results import SandboxInfraError
-from halo.environments.sandbox.runner_messages import Reply, Request, RunProgram, encode
+from halo.environments.sandbox.runner_messages import ClosedSession, Reply, Request, RunProgram, encode
 from halo.environments.sandbox.runner_session import (
     SESSION_UIDS,
     RunnerSession,
@@ -60,11 +60,6 @@ class SessionUids:
     def give_back(self, uid: int) -> None:
         with self._lock:
             self._taken.discard(uid)
-
-
-class ClosedSession(NamedTuple):
-    workdir: str
-    uid: int
 
 
 class RunnerExec(NamedTuple):
@@ -154,8 +149,9 @@ class ModalSandbox(SandboxExecutor):
         live_executors.discard(self)
 
     def remove_later(self, session: ClosedSession) -> None:
-        """Queue a closed session's directory for removal by the next exec, so closing makes no remote call. Its
-        user is free again once that exec has finished."""
+        """Queue a closed session's directory, and what its user left in the sandbox's shared writable directories,
+        for removal by the next exec, so closing makes no remote call. Its user is free again once that exec has
+        finished."""
         with self._lock:
             self._closed_sessions.append(session)
 
@@ -167,9 +163,7 @@ class ModalSandbox(SandboxExecutor):
         with self._lock:
             closed, self._closed_sessions = self._closed_sessions, []
         try:
-            return self._exchange(
-                sandbox, process, replace(request, closed_workdirs=[s.workdir for s in closed]), deadline
-            )
+            return self._exchange(sandbox, process, replace(request, closed_sessions=closed), deadline)
         finally:
             # Their directories are removed, or gone with a dropped sandbox.
             for session in closed:

@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from halo.environments.sandbox.factory import build_sandbox
+from halo.environments.tasks.coding.lucide import task_generation
 from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 from halo.environments.tasks.coding.lucide.scenario_tasks import BLOCKED, DATAOPS, SCENARIOS
 from halo.environments.tasks.coding.lucide.task_generation import (
@@ -86,10 +87,19 @@ def test_a_seed_gives_the_same_task_on_every_call(sandbox, bugfix_task):
 
 def test_a_module_and_a_scenario_on_one_subject_sit_on_one_side_of_the_split(subtests):
     """A held-out scenario must not repeat the rule a training module teaches, nor the other way round."""
-    pairs = [("calendar_slots", "meeting_calendar"), ("totals", "region_sales"), ("inventory", "inventory_diff")]
+    pairs = [("totals", "region_sales"), ("inventory", "inventory_diff")]
     for module, scenario in pairs:
         with subtests.test(f"{module}/{scenario}"):
             assert REFERENCE_MODULES[module].split == SCENARIOS[scenario].split
+
+
+def test_a_module_in_neither_split_is_never_drawn(monkeypatch, subtests):
+    """``calendar_slots`` shares its merge and free-slot rules with the held-out ``intervals`` and ``range_set``."""
+    assert REFERENCE_MODULES["calendar_slots"].split is None
+    monkeypatch.setattr(task_generation, "REFERENCE_MODULES", {"calendar_slots": REFERENCE_MODULES["calendar_slots"]})
+    for split in ("train", "eval", None):
+        with subtests.test(str(split)), pytest.raises(ValueError, match="no reference module in split"):
+            build_task(0, sandbox=None, split=split, family=BUGFIX)
 
 
 def test_a_split_draws_only_from_its_reference_modules(sandbox, subtests):

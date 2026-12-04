@@ -318,5 +318,6 @@ MODULE = ReferenceModule(
         ("split_slot", ([0, 30], 15)),
         ("free_slots", ([], [600, 600])),
     ),
-    split="train",
+    # normalize is the merge rule of the held-out intervals.merge_intervals, free_slots that of range_set.gaps.
+    split=None,
 )
