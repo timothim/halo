@@ -114,8 +114,13 @@ def test_unsupported_vision_keys_abort_mixed_dataset_tokenization():
 
 @pytest.mark.parametrize(
     "overrides",
-    [{"tools_field": "tools"}, {"reasoning_effort_field": "effort"}, {"interleaved_thinking": True}],
-    ids=["tools", "level", "interleaved"],
+    [
+        {"tools_field": "tools"},
+        {"reasoning_effort_field": "effort"},
+        {"interleaved_thinking": True},
+        {"chat_template_kwargs": {"preserve_thinking": False}},
+    ],
+    ids=["tools", "level", "interleaved", "variables"],
 )
 def test_template_knobs_the_vlm_bake_does_not_render_are_refused(overrides):
     """The bake renders the bare history, so a declared knob would diverge from the runtime VLM render."""

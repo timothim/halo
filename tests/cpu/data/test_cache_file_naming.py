@@ -586,6 +586,7 @@ def test_self_distill_cache_signature_covers_every_render_knob(subtests):
         ("model_supports_system_role", False),
         ("tools_field", "tools"),
         ("interleaved_thinking", True),
+        ("chat_template_kwargs", {"preserve_thinking": False}),
     ]
     baseline = {
         "tokenizer": _LeafTok(),
@@ -604,6 +605,7 @@ def test_self_distill_cache_signature_covers_every_render_knob(subtests):
         "model_supports_system_role": True,
         "tools_field": None,
         "interleaved_thinking": False,
+        "chat_template_kwargs": {},
     }
     fp_base = kwargs_fingerprint(SelfDistillTextCollator(**baseline).cache_signature())
     for knob, value in variants:

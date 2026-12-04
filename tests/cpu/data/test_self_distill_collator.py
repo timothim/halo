@@ -507,6 +507,7 @@ def _vlm_script_args(**overrides):
             "reasoning_effort_field": None,
             "images_field": None,
             "interleaved_thinking": False,
+            "chat_template_kwargs": {},
             "assistant_message_template": None,
             "train_on_completions_only": False,
             "sdpg_answer_field": "answer",

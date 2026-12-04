@@ -22,6 +22,7 @@ def _args(**overrides) -> types.SimpleNamespace:
         "tools_field": None,
         "reasoning_effort_field": None,
         "interleaved_thinking": False,
+        "chat_template_kwargs": {},
         "train_on_completions_only": False,
         "assistant_message_template": None,
     }

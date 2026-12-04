@@ -223,6 +223,11 @@ def prepare_vlm_dataset(
             "interleaved_thinking is text-only: no supported VLM family's chat template renders a "
             "clear_thinking kwarg, so on the VLM path the flag would silently do nothing."
         )
+    if args.chat_template_kwargs:
+        raise ValueError(
+            f"chat_template_kwargs {sorted(args.chat_template_kwargs)} is text-only: the VLM render passes the "
+            "processor's template no variable of the run's, so on the VLM path it would silently do nothing."
+        )
     # The processor's own template renders these rows, which may not be the one its tokenizer was probed on.
     reject_unrendered_reasoning_effort(processor, args.reasoning_effort_field)
     # Here, not per script: every consumer would otherwise train text-only on a mistyped column in silence.

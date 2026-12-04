@@ -12,8 +12,9 @@ from typing import Any, Literal, get_args
 from huggingface_hub import hf_hub_download, is_offline_mode
 from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError, RepositoryNotFoundError
 
+from halo.config_validation import differs_from_default
 from halo.data.chat_render import resolve_final_turn_closers
-from halo.data.conversation import TEMPLATE_COLUMN_KNOBS
+from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, validate_chat_template_kwargs
 from halo.data.preprocessed.shard_index import (
     PREPROCESSING_VERSION,
     IncompatiblePreprocessedDataset,
@@ -41,6 +42,7 @@ _KNOB_MODES = {
             "model_supports_system_role",
             *TEMPLATE_COLUMN_KNOBS,
             "interleaved_thinking",
+            "chat_template_kwargs",
             "images_field",
             "train_on_completions_only",
             "assistant_message_template",
@@ -110,6 +112,10 @@ class PreprocessingConfig:
     interleaved_thinking: bool = field(
         default=False, metadata={"help": "Keep thinking in non-final assistant turns (clear_thinking=False)."}
     )
+    chat_template_kwargs: dict[str, Any] = field(
+        default_factory=dict,
+        metadata={"help": "Variables passed to the chat template for every row, as in training."},
+    )
     images_field: str | None = field(
         default=None,
         metadata={"help": "(is_vlm) Column holding the images of a dataset that keeps them outside the messages."},
@@ -177,6 +183,7 @@ class PreprocessingConfig:
     max_pixels: int | None = field(default=None, metadata={"help": "(is_vlm) Maximum pixels per image."})
 
     def __post_init__(self) -> None:
+        validate_chat_template_kwargs(type(self).__name__, self.chat_template_kwargs)
         modes, strategies = get_args(_PreprocessingMode), get_args(_PackingStrategy)
         if self.mode not in modes:
             raise ValueError(f"Invalid preprocessing mode '{self.mode}'. Expected one of {list(modes)}.")
@@ -192,7 +199,7 @@ class PreprocessingConfig:
         inapplicable = sorted(
             f.name
             for f in dataclass_fields(self)
-            if _KNOB_MODES.get(f.name, self.mode) != self.mode and getattr(self, f.name) != f.default
+            if _KNOB_MODES.get(f.name, self.mode) != self.mode and differs_from_default(self, f.name)
         )
         if inapplicable:
             raise ValueError(

@@ -201,6 +201,7 @@ class SelfDistillTextCollator(SelfDistillBranchMixin):
         tools_field: str | None = None,
         reasoning_effort_field: str | None = None,
         interleaved_thinking: bool = False,
+        chat_template_kwargs: Mapping[str, Any] | None = None,
         model_config=None,
         generation_config=None,
     ):
@@ -221,6 +222,7 @@ class SelfDistillTextCollator(SelfDistillBranchMixin):
         self.tools_field = tools_field
         self.reasoning_effort_field = reasoning_effort_field
         self.interleaved_thinking = interleaved_thinking
+        self.chat_template_kwargs = dict(chat_template_kwargs or {})
         self.response_prompt_template = response_prompt_template
         self.train_on_completions_only = train_on_completions_only
         self.eos_token_ids = eos_token_ids
@@ -330,6 +332,7 @@ def _encode_branch(
         system_prompt=collator.system_prompt,
         model_supports_system_role=collator.model_supports_system_role,
         interleaved_thinking=collator.interleaved_thinking,
+        chat_template_kwargs=collator.chat_template_kwargs,
         tools_field=collator.tools_field,
         reasoning_effort_field=collator.reasoning_effort_field,
     )

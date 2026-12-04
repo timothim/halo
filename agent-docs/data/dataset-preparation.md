@@ -29,7 +29,7 @@ still applies.
 
 Two groups are compared. The chat-render knobs are `--conversation_field`, `--system_prompt`,
 `--model_supports_system_role false`, `--tools_field`, `--reasoning_effort_field`, `--interleaved_thinking`,
-`--images_field`, and, under completion masking, `--assistant_message_template`. A stamp that predates
+`chat_template_kwargs`, `--images_field`, and, under completion masking, `--assistant_message_template`. A stamp that predates
 `--reasoning_effort_field` reads as baked without one. The tokenizer mutations (`--pad_token`,
 `--eos_token`, `--bos_token`, `--chat_template`) change the ids themselves: an EOS override moves
 the completion-mask boundaries, and a template override re-renders every turn. `--chat_template` is
@@ -137,7 +137,7 @@ A row carrying a video or audio part raises, since no collator feeds one and a d
 artifact that looks whole.
 
 Two combinations raise and point at the runtime VLM path: `--is_vlm` with `--tools_field`,
-`--reasoning_effort_field` or `--interleaved_thinking` (the offline render would diverge from the runtime
+`--reasoning_effort_field`, `--interleaved_thinking` or `chat_template_kwargs` (the offline render would diverge from the runtime
 one), and a processor emitting a vision key outside this fixed schema on an image row (`mm_token_type_ids`
 and the like, which the model needs at forward). The Qwen2.5-VL, Qwen3-VL, Qwen3.5/3.6, Qwen3.8-27B, Qwen3.8-Flash-Next and Gemma 4 processors all emit it, so
 their image rows train through the runtime VLM path and `--is_vlm` bakes only their text rows.

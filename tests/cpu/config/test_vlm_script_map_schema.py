@@ -52,6 +52,7 @@ def _args() -> SimpleNamespace:
         tools_field=None,
         reasoning_effort_field=None,
         interleaved_thinking=False,
+        chat_template_kwargs={},
         assistant_message_template=None,
         train_on_completions_only=False,
         train_on_last_assistant_only=False,

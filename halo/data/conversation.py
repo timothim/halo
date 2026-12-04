@@ -1,7 +1,7 @@
 """Conversation shaping shared by the text and VLM pipelines."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from datasets import Json, LargeList, List, Value
@@ -20,6 +20,15 @@ UNSUPPORTED_MEDIA_PART_TYPES = frozenset(
 TEXT_PART_TYPES = (None, "text", "thinking")
 # The config knobs naming a dataset column whose per-row cell a chat template reads.
 TEMPLATE_COLUMN_KNOBS = ("tools_field", "reasoning_effort_field")
+# What a render passes the chat template itself, by the knob that sets it (``None``: the render call's own argument),
+# so a run's ``chat_template_kwargs`` may not name it.
+_RENDER_OWNED_TEMPLATE_KWARGS = {
+    "tools": "tools_field",
+    "reasoning_effort": "reasoning_effort_field",
+    "clear_thinking": "interleaved_thinking",
+    "add_generation_prompt": None,
+    "tokenize": None,
+}
 
 
 def resolve_json_value(value):
@@ -183,12 +192,35 @@ def resolve_row_tools(row: dict[str, Any], tools_field: str | None) -> Any:
     return resolve_json_value(row[tools_field])
 
 
+def validate_chat_template_kwargs(owner: str, template_kwargs: Any) -> None:
+    """Raises ``ValueError`` unless ``template_kwargs`` is a mapping with string keys naming no variable the render
+    passes itself (the row's tools and level, ``clear_thinking``, the render call's own arguments)."""
+    if not isinstance(template_kwargs, Mapping) or not all(isinstance(key, str) for key in template_kwargs):
+        raise ValueError(
+            f"{owner}: chat_template_kwargs must be a mapping of template variable names to values, got "
+            f"{template_kwargs!r}"
+        )
+    owned = sorted(_RENDER_OWNED_TEMPLATE_KWARGS.keys() & template_kwargs.keys())
+    if owned:
+        knobs = [f"{name} ({_RENDER_OWNED_TEMPLATE_KWARGS[name] or 'the render call'})" for name in owned]
+        raise ValueError(
+            f"{owner}: chat_template_kwargs sets {owned}, which the render passes itself: set "
+            f"{', '.join(knobs)} instead, or drop them."
+        )
+
+
 def chat_template_kwargs(
-    row: dict[str, Any], interleaved_thinking: bool, tools_field: str | None, reasoning_effort_field: str | None
+    row: dict[str, Any],
+    interleaved_thinking: bool,
+    tools_field: str | None,
+    reasoning_effort_field: str | None,
+    run_variables: Mapping[str, Any] | None = None,
 ) -> dict:
-    """The template variables for ``row``: ``clear_thinking`` under interleaved thinking, then the row's tools and
-    reasoning-effort level, each only when it has one."""
-    template_kwargs = {"clear_thinking": False} if interleaved_thinking else {}
+    """The template variables for ``row``: the run's own ``run_variables``, ``clear_thinking`` under interleaved
+    thinking, then the row's tools and reasoning-effort level, each only when it has one."""
+    template_kwargs = dict(run_variables or {})
+    if interleaved_thinking:
+        template_kwargs["clear_thinking"] = False
     tools = resolve_row_tools(row, tools_field)
     if tools is not None:
         template_kwargs["tools"] = tools

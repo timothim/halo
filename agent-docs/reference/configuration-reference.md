@@ -435,6 +435,7 @@ The class also overrides four `TrainingArguments` defaults: `learning_rate=1e-6`
 | `train_on_completions_only` | `bool` | `True` | Mask prompt tokens, train only on assistant completions (text and VLM paths alike). |
 | `assistant_message_template` | `str \| None` | `None` | The rendered assistant-turn prefix of the model's chat template; required when `train_on_completions_only` is on (no default fits every template — a missing or mismatched marker raises at startup) and refused when it is off. |
 | `interleaved_thinking` | `bool` | `False` | Pass `clear_thinking=False` to `apply_chat_template` (GLM-family templates). Text-only: the VLM path raises (no supported VLM template has the switch). |
+| `chat_template_kwargs` | `dict` | `{}` | Variables passed to `apply_chat_template` for every row, as a rollout server is sent them (`preserve_thinking: false` to match an environmental GRPO recipe's `rollout_chat_template_kwargs`). Refuses `tools`, `reasoning_effort` and `clear_thinking`, which `tools_field`, `reasoning_effort_field` and `interleaved_thinking` set. Text-only: the VLM path raises. |
 
 ## ClassificationConfig
 
@@ -625,6 +626,7 @@ Base shared by all training scripts, mixing in `TorchProfilerArguments` (`enable
 | `num_eval_examples` | `int` | `50` | Examples to generate during eval; refused off its default with `generate_eval_examples` off. |
 | `model_supports_system_role` | `bool` | `True` | If `False`, system prompt is prepended to the first user message. |
 | `interleaved_thinking` | `bool` | `False` | Pass `clear_thinking=False` to `apply_chat_template`. Needed for templates with a `clear_thinking` switch (e.g. GLM) when the rollout backend kept historical assistant reasoning — the template default otherwise strips `<think>…</think>` from history. Text-only: the VLM path raises. |
+| `chat_template_kwargs` | `dict` | `{}` | Variables passed to `apply_chat_template` for every row, as a rollout server is sent them (`preserve_thinking: false` to match an environmental GRPO recipe's `rollout_chat_template_kwargs`). Refuses `tools`, `reasoning_effort` and `clear_thinking`, which `tools_field`, `reasoning_effort_field` and `interleaved_thinking` set. Text-only: the VLM path raises. |
 
 ### OnlineGRPOScriptArguments
 

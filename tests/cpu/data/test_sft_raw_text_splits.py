@@ -31,6 +31,7 @@ def _args(generate_eval_examples: bool) -> SimpleNamespace:
         system_prompt=None,
         model_supports_system_role=True,
         interleaved_thinking=False,
+        chat_template_kwargs={},
         tools_field=None,
         reasoning_effort_field=None,
         train_on_completions_only=False,

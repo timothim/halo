@@ -425,6 +425,7 @@ def test_chat_text_rows_are_length_filtered_on_the_ids_they_train_on():
         system_prompt=None,
         model_supports_system_role=True,
         interleaved_thinking=False,
+        chat_template_kwargs={},
         tools_field=None,
         reasoning_effort_field=None,
     )

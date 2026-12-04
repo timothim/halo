@@ -380,6 +380,7 @@ class _RenderArgs:
             "tools_field": None,
             "reasoning_effort_field": None,
             "interleaved_thinking": False,
+            "chat_template_kwargs": {},
             "assistant_message_template": None,
             "pad_token": None,
             "eos_token": None,
@@ -598,6 +599,7 @@ def test_render_check_set_is_derived_from_the_config_dataclass():
         "tools_field",
         "reasoning_effort_field",
         "interleaved_thinking",
+        "chat_template_kwargs",
         # The images column merged into the conversation: it expands vision placeholders into the
         # baked ids, so an artifact prepared without it is a different tokenization.
         "images_field",

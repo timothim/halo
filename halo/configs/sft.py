@@ -19,7 +19,7 @@ from halo.configs.script_arguments import (
     GenerationEvalArguments,
     VisionTrainingArguments,
 )
-from halo.data.conversation import TEMPLATE_COLUMN_KNOBS
+from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, validate_chat_template_kwargs
 from halo.data.sources.token_mix import TokenSource
 from halo.models.attention.tree_plan import FullAttentionForm
 from halo.models.mtp.spec import MtpHeadRequest, MtpLossType, MtpObjective, MtpScope
@@ -67,12 +67,22 @@ class ConversationRenderArguments(ValidatedConfig):
             "it."
         },
     )
+    chat_template_kwargs: dict[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Variables passed to apply_chat_template for every row, as a rollout server is sent them (for "
+            "preserve_thinking: false, the environmental GRPO recipe's rollout_chat_template_kwargs). Not tools, "
+            "reasoning_effort or clear_thinking, which tools_field, reasoning_effort_field and interleaved_thinking "
+            "set. Text-only: the VLM path rejects it."
+        },
+    )
 
     def _validate_fields(self) -> None:
         super()._validate_fields()
         owner = type(self).__name__
         # The rows are rendered from this column, and a null would reach the loader as no column to check.
         require_text(owner, conversation_field=self.conversation_field)
+        validate_chat_template_kwargs(owner, self.chat_template_kwargs)
         if self.assistant_message_template is not None and not self.train_on_completions_only:
             raise ValueError(
                 f"{owner}: assistant_message_template marks the completions train_on_completions_only trains on, and "

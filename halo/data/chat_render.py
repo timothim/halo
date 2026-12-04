@@ -3,13 +3,14 @@
 import json
 import logging
 import weakref
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from transformers import PreTrainedTokenizer
 
+from halo.data.conversation import chat_template_kwargs as row_template_kwargs  # the knob shares its name
 from halo.data.conversation import (
-    chat_template_kwargs,
     fold_system_into_conversation,
     has_wire_form_arguments,
     parse_tool_call_arguments,
@@ -239,9 +240,10 @@ def render_conversation(
     interleaved_thinking: bool = False,
     tools_field: str | None = None,
     reasoning_effort_field: str | None = None,
+    chat_template_kwargs: Mapping[str, Any] | None = None,
 ) -> str:
-    """Chat-template one text conversation; ``conversation`` comes apart from ``row`` because the SDPG collator builds
-    its own. BOS stays as rendered: :func:`tokenize_rendered` owns the specials, and gemma-4's template emits a BOS its
+    """Chat-template one text conversation under the run's ``chat_template_kwargs`` and the row's own variables;
+    ``conversation`` comes apart from ``row`` because the SDPG collator builds its own. BOS stays as rendered: :func:`tokenize_rendered` owns the specials, and gemma-4's template emits a BOS its
     post-processor does not add."""
     reject_image_content(conversation, f"conversation_field '{conversation_field}'")
     conversation = fold_system_into_conversation(conversation, system_prompt, model_supports_system_role)
@@ -249,7 +251,7 @@ def render_conversation(
         tokenizer,
         conversation,
         add_generation_prompt=add_generation_prompt,
-        **chat_template_kwargs(row, interleaved_thinking, tools_field, reasoning_effort_field),
+        **row_template_kwargs(row, interleaved_thinking, tools_field, reasoning_effort_field, chat_template_kwargs),
     )
 
 

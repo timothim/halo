@@ -378,7 +378,11 @@ def tokenize_vlm_dataset(
 ) -> Dataset:
     """Input_ids with expanded placeholders, attention_mask, labels, fp16 ``pixel_values`` and their patch grid;
     resolves unset terminators."""
-    unrendered = [knob for knob in (*TEMPLATE_COLUMN_KNOBS, "interleaved_thinking") if getattr(config, knob)]
+    unrendered = [
+        knob
+        for knob in (*TEMPLATE_COLUMN_KNOBS, "interleaved_thinking", "chat_template_kwargs")
+        if getattr(config, knob)
+    ]
     if unrendered:
         raise NotImplementedError(
             f"VLM offline preprocessing does not render {unrendered} — the preprocessed tokenization would silently "

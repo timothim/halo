@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from datasets import Dataset, Features, Json, List, Value
 
+from halo.configs.sft import ConversationRenderArguments
 from halo.data.conversation import resolve_json_value
 from halo.data.pipeline import vlm_rows
 from halo.data.pipeline.map_cache_key import function_cache_id, kwargs_fingerprint, map_cache_file_name
@@ -21,7 +22,9 @@ from halo.data.pipeline.text_rows import (
     text_render_kwargs,
 )
 from halo.data.pipeline.vlm_rows import build_vlm_row_processor
+from halo.data.preprocessed.metadata import PreprocessingConfig
 from tests.common.effort_templates import LEVEL_LINES, QWEN3_6_EFFORT_TEMPLATE
+from tests.common.repo import REPO_ROOT
 from tests.common.tiny_models import word_level_tokenizer
 
 
@@ -327,6 +330,61 @@ def test_the_row_level_renders_into_the_effort_template():
     assert render({**_EFFORT_ROW, "effort": None}, reasoning_effort_field="effort") == plain
 
 
+# A turn with no reasoning after the last user query, then one with: the Qwen3.5 effort template gives the first an
+# empty think block unless preserve_thinking is false.
+_TOOL_ROUND_ROW = {
+    "messages": [
+        {"role": "user", "content": "hi"},
+        {
+            "role": "assistant",
+            "content": "looking",
+            "tool_calls": [{"type": "function", "function": {"name": "run_code", "arguments": {"code": "1"}}}],
+        },
+        {"role": "tool", "content": "1"},
+        {"role": "assistant", "content": "done", "reasoning_content": "why"},
+    ]
+}
+
+
+def test_the_runs_template_variables_reach_the_render():
+    tokenizer = word_level_tokenizer()
+    tokenizer.chat_template = (REPO_ROOT / "jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja").read_text()
+
+    def render(**kwargs):
+        return render_row_conversation(_TOOL_ROUND_ROW, tokenizer, conversation_field="messages", **kwargs)
+
+    final = "<|im_start|>assistant\n<think>\nwhy\n</think>\n\ndone<|im_end|>"
+    assert "<|im_start|>assistant\n<think>\n\n</think>\n\nlooking" in render() and final in render()
+    unpreserved = render(chat_template_kwargs={"preserve_thinking": False})
+    assert "<|im_start|>assistant\nlooking" in unpreserved and final in unpreserved
+    assert "<think>\n\n</think>" not in unpreserved
+
+
+@pytest.mark.parametrize(
+    "variables, refusal",
+    [
+        ({"tools": []}, r"\['tools'\], which the render passes itself: set tools \(tools_field\)"),
+        ({"clear_thinking": False, "reasoning_effort": "low"}, r"\['clear_thinking', 'reasoning_effort'\]"),
+        ({"add_generation_prompt": True}, r"add_generation_prompt \(the render call\)"),
+        (["preserve_thinking"], "must be a mapping"),
+    ],
+    ids=["tools", "owned-pair", "call-argument", "not-a-mapping"],
+)
+def test_template_variables_the_render_owns_are_refused_at_config_time(variables, refusal):
+    with pytest.raises(ValueError, match=refusal):
+        ConversationRenderArguments(chat_template_kwargs=variables)
+    with pytest.raises(ValueError, match=refusal):
+        PreprocessingConfig(model_name_or_path="m", chat_template_kwargs=variables)
+    assert ConversationRenderArguments(chat_template_kwargs={"preserve_thinking": False}).chat_template_kwargs == {
+        "preserve_thinking": False
+    }
+
+
+def test_a_text_bake_refuses_template_variables():
+    with pytest.raises(ValueError, match=r"\['chat_template_kwargs'\] is not applicable to mode='text'"):
+        PreprocessingConfig(model_name_or_path="m", mode="text", chat_template_kwargs={"preserve_thinking": False})
+
+
 @pytest.mark.parametrize("cell", [2, ["high"], "", " "], ids=["int", "list", "empty", "blank"])
 def test_a_level_that_is_not_a_non_blank_string_is_refused_naming_the_column(cell):
     """A blank level would still render: gpt-oss writes ``Reasoning: `` with nothing after it."""
@@ -574,28 +632,36 @@ def test_closure_fingerprint_deterministic():
     assert name_1 == name_2
 
 
+def _text_render_cache_name(reasoning_effort_field=None, chat_template_kwargs=None) -> str:
+    args = SimpleNamespace(
+        conversation_field="conversation",
+        system_prompt=None,
+        model_supports_system_role=True,
+        interleaved_thinking=False,
+        chat_template_kwargs=chat_template_kwargs or {},
+        tools_field=None,
+        reasoning_effort_field=reasoning_effort_field,
+    )
+    render_kwargs = text_render_kwargs(args)
+    processor = build_chat_row_processor(
+        tokenizer=_StubTokenizer("modelA", 201088), max_length=4096, eos_token_ids=frozenset(), **render_kwargs
+    )
+    return map_cache_file_name(
+        "map", processor, _StubDataset(), "Processing dataset", {}, cache_key_extras=render_kwargs
+    )
+
+
 def test_the_text_render_cache_key_changes_with_the_level_column():
     """The SFT map keys on ``text_render_kwargs``, so a run switching the level column must not reuse rows rendered
     without it."""
+    names = {_text_render_cache_name(field) for field in (None, "effort", "level")}
+    assert len(names) == 3
 
-    def cache_name(reasoning_effort_field):
-        args = SimpleNamespace(
-            conversation_field="conversation",
-            system_prompt=None,
-            model_supports_system_role=True,
-            interleaved_thinking=False,
-            tools_field=None,
-            reasoning_effort_field=reasoning_effort_field,
-        )
-        render_kwargs = text_render_kwargs(args)
-        processor = build_chat_row_processor(
-            tokenizer=_StubTokenizer("modelA", 201088), max_length=4096, eos_token_ids=frozenset(), **render_kwargs
-        )
-        return map_cache_file_name(
-            "map", processor, _StubDataset(), "Processing dataset", {}, cache_key_extras=render_kwargs
-        )
 
-    assert len({cache_name(None), cache_name("effort"), cache_name("level")}) == 3
+def test_the_text_render_cache_key_changes_with_the_template_variables():
+    """A run switching its template variables renders other text, so it must not reuse rows rendered without them."""
+    names = {_text_render_cache_name(chat_template_kwargs=v) for v in ({}, {"preserve_thinking": False}, {"x": 1})}
+    assert len(names) == 3
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ Conversations under `conversation_field` (default `prompt`):
 
 Sources are `s3://`, the HuggingFace Hub, or a local path. `dataset_ratio` is a per-source keep fraction in (0, 1]: a scalar broadcasts across a list of sources, a list maps 1:1. Rows over `max_length` are dropped, not truncated (a conversation cut mid-turn is corrupt), and an emptied train split raises.
 
-Every row is rendered with `tokenizer.apply_chat_template`, so train under the template the model is served with: a mismatch degrades quality with no signal in the loss. The template knobs are in [Chat templates](../data/dataset-formats.md#chat-templates). `interleaved_thinking: true` keeps `<think>…</think>` in history for GLM-family templates that must byte-match rollouts (text-only; the VLM path raises).
+Every row is rendered with `tokenizer.apply_chat_template`, so train under the template the model is served with: a mismatch degrades quality with no signal in the loss. The template knobs are in [Chat templates](../data/dataset-formats.md#chat-templates). `interleaved_thinking: true` keeps `<think>…</think>` in history for GLM-family templates that must byte-match rollouts (text-only; the VLM path raises). `chat_template_kwargs` passes the run's own template variables to every row, as a rollout server is sent them: an RL recipe's `rollout_chat_template_kwargs` carried over makes the history render as the rollout showed it (text-only too).
 
 ## Configuration
 
@@ -108,7 +108,7 @@ Shipped configs: `examples/sft/qwen3_5/qwen3.5-9b-vl-ocr-olmocr.yaml`, `qwen3.5-
 
 `min_pixels` and `max_pixels` bound the pixels per image, and so the tokens each one costs, on a processor that resizes by pixel count (the Qwen family; others refuse them, and a pre-processed dataset keeps what it baked). They land on the processor, so the export carries them.
 
-VLM limits are fail-loud and bind the image-declaring run, not the multimodal checkpoint: `packing` / `padding_free` (images cannot be packed), `train_on_last_assistant_only` (all assistant turns train), `interleaved_thinking` (no VLM template renders `clear_thinking`), CP (patch features do not slice by token chunk), and `generate_eval_examples` (skipped). `init_from_scratch` is the exception, refused on the checkpoint at the model load.
+VLM limits are fail-loud and bind the image-declaring run, not the multimodal checkpoint: `packing` / `padding_free` (images cannot be packed), `train_on_last_assistant_only` (all assistant turns train), `interleaved_thinking` (no VLM template renders `clear_thinking`), `chat_template_kwargs` (the VLM render passes no run variable), CP (patch features do not slice by token chunk), and `generate_eval_examples` (skipped). `init_from_scratch` is the exception, refused on the checkpoint at the model load.
 
 The VLM collator never truncates: a batch whose vision plus text tokens exceed `max_length` raises, since a cut would desync placeholders from `pixel_values`. With `train_on_completions_only` it raises at construction on a marker the processor's chat template never renders and on a template whose assistant turns end in no turn terminator; set `eos_token` to the token such a template closes a turn with ([Collators → Constraints](../data/collators.md#constraints)).
 

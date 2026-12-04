@@ -1,7 +1,7 @@
 """Text row processors: the per-row chat render and tokenization a coordinated map runs over a text corpus."""
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from transformers import PreTrainedTokenizer
@@ -26,6 +26,7 @@ _TEXT_RENDER_KNOBS = (
     "system_prompt",
     "model_supports_system_role",
     "interleaved_thinking",
+    "chat_template_kwargs",
     *TEMPLATE_COLUMN_KNOBS,
 )
 
@@ -45,6 +46,7 @@ def render_row_conversation(
     interleaved_thinking: bool = False,
     tools_field: str | None = None,
     reasoning_effort_field: str | None = None,
+    chat_template_kwargs: Mapping[str, Any] | None = None,
 ) -> str:
     """``add_generation_prompt`` drops the final message: on the generation-eval path the trailing assistant turn is
     the reference answer to regenerate."""
@@ -63,6 +65,7 @@ def render_row_conversation(
         interleaved_thinking=interleaved_thinking,
         tools_field=tools_field,
         reasoning_effort_field=reasoning_effort_field,
+        chat_template_kwargs=chat_template_kwargs,
     )
 
 
@@ -117,6 +120,7 @@ def build_chat_row_processor(
     interleaved_thinking: bool = False,
     tools_field: str | None = None,
     reasoning_effort_field: str | None = None,
+    chat_template_kwargs: Mapping[str, Any] | None = None,
     *,
     eos_token_ids: frozenset[int],
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
@@ -130,6 +134,7 @@ def build_chat_row_processor(
         "interleaved_thinking": interleaved_thinking,
         "tools_field": tools_field,
         "reasoning_effort_field": reasoning_effort_field,
+        "chat_template_kwargs": chat_template_kwargs,
     }
     # Partials: the map's cache key reads a partial's bound arguments and skips a dict a closure captures.
     render_prompt = functools.partial(
