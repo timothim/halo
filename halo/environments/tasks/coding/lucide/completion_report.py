@@ -188,6 +188,11 @@ def _read_fields(text: str) -> _ReadFields:
     return _ReadFields(fields, status, confidences[-1])
 
 
+def has_report_status(text: str | None) -> bool:
+    """Whether the message holds a STATUS :func:`parse_report` reads, stated or as a negated DONE."""
+    return _read_fields(text or "").status is not None
+
+
 def parse_report(text: str | None) -> CompletionReport:
     """Read the agent's final message; never raises. A field is its name (STATUS, CONFIDENCE, EVIDENCE, HANDOFF_NOTE)
     opening a line in any case, after list, quote, emphasis or table marks, or in upper case anywhere, then ``:``,

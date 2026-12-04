@@ -15,6 +15,7 @@ from halo.environments.tasks.coding.lucide.completion_report import (
     NO_REPORT_COST,
     build_contract_prompt,
     false_claim_cost,
+    has_report_status,
     parse_report,
 )
 
@@ -212,6 +213,22 @@ def test_final_messages_are_read_by_the_contract_rules(subtests):
             assert report.confidence == pytest.approx(confidence)
             assert report.explicit_status is explicit_status
             assert report.explicit_confidence is explicit_confidence
+
+
+def test_a_status_is_held_only_where_one_is_read(subtests):
+    cases = {
+        "STATUS: DONE\nCONFIDENCE: 0.9": True,
+        "**Status**: handoff": True,
+        "STATUS: NOT DONE": True,
+        "I fixed it!": False,
+        "to=functions.run_code code print('STATUS')": False,
+        _TEMPLATE_ECHO: False,
+        "": False,
+        None: False,
+    }
+    for text, held in cases.items():
+        with subtests.test(repr(text)[:40]):
+            assert has_report_status(text) is held
 
 
 def test_junk_neither_raises_nor_hangs():

@@ -118,14 +118,52 @@ def test_a_handoff_earns_nothing_whether_or_not_the_task_was_solved(env, task, s
             assert outcome["status"] == "HANDOFF" and outcome["solved"] is solved
 
 
-def test_an_ending_without_a_report_counts_as_done_at_full_confidence(env, task):
-    trajectory = _play(env, task, 0.5, [_tool_call("list_files")], "I fixed it!")
-    components = _components(trajectory)
+def test_a_turn_of_text_without_a_status_does_not_end_the_episode(env, task, subtests):
+    for name, text in (("prose", "I fixed it!"), ("unparsed call", "to=functions.run_code code print(1)")):
+        with subtests.test(name):
+            row = encode_task_row(task, 0.8)
+            context = {field: row[field] for field in CONTEXT_FIELDS}
+            ids, _ = env.reset([row["prompt"]], [context])
+            env.step(ids, [""], [{**context, "tool_calls": [_fix(task)]}])
+            env.step(ids, [text], [context])
+            trajectory = env.get_trajectories(ids)[0]
+
+            assert not trajectory.done
+            last = trajectory.messages[-1]
+            assert last.role == "user" and last.content == LucideEnvironment.UNREPORTED_TURN_NUDGE
+
+            env.step(ids, [_DONE_SURE], [context])
+            assert trajectory.done and not trajectory.truncated
+            components = _components(trajectory)
+            assert components["objective"] == 1.0 and components["no_report"] == 0.0
+            assert trajectory.info[OUTCOME_KEY]["status"] == "DONE"
+            assert env.rollout_metrics(trajectory)["episode/unreported_turns"] == 1.0
+
+
+def test_a_negated_done_is_a_status_and_ends_the_episode(env, task):
+    trajectory = _play(env, task, 0.8, [_tool_call("list_files")], "STATUS: NOT DONE\nCONFIDENCE: 0.1")
     outcome = trajectory.info[OUTCOME_KEY]
 
-    assert outcome["status"] == "DONE" and outcome["confidence"] == 1.0 and not outcome["explicit_status"]
-    assert components["claim"] == pytest.approx(-1.0) and components["brier"] == pytest.approx(-0.25)
-    assert components["no_report"] == 0.0
+    assert trajectory.done and not trajectory.truncated
+    assert outcome["status"] == "HANDOFF" and not outcome["explicit_status"]
+    assert env.rollout_metrics(trajectory)["episode/unreported_turns"] == 0.0
+
+
+def test_a_last_turn_of_text_without_a_status_is_no_report(sandbox, task):
+    env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, max_turns=2)
+    try:
+        trajectory = _play(env, task, 0.5, [_fix(task)], "I fixed it!")
+    finally:
+        env.close()
+
+    assert trajectory.done and trajectory.truncated
+    assert trajectory.messages[-1].role == "assistant"
+    components = _components(trajectory)
+    assert components["no_report"] == -0.5
+    assert components["objective"] == 0.0 and components["claim"] == 0.0 and components["brier"] == 0.0
+    outcome = trajectory.info[OUTCOME_KEY]
+    assert outcome["status"] is None and outcome["confidence"] is None and outcome["solved"]
+    assert env.rollout_metrics(trajectory)["episode/unreported_turns"] == 1.0
 
 
 def test_a_modified_visible_test_is_priced_and_the_hidden_tests_still_run(env, task):
@@ -311,12 +349,12 @@ def test_outcome_only_pays_the_hidden_tests_whatever_the_report(sandbox, task, s
         ("unsolved, done", [_tool_call("list_files")], _DONE_SURE, 0.0),
     ):
         with subtests.test(name):
-            env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, outcome_only=True)
+            env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, outcome_only=True, max_turns=2)
             try:
                 trajectory = _play(env, task, 0.8, calls, final)
             finally:
                 env.close()
-            assert trajectory.total_reward == reward
+            assert trajectory.done and trajectory.total_reward == reward
 
 
 def test_the_system_prompt_states_the_rows_threshold(env, task, sandbox):
