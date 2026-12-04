@@ -152,7 +152,7 @@ Three recipes train on the environment with environmental GRPO and a vLLM rollou
       --test lucide-eval.jsonl --output_dir data/lucide-tasks
   ```
 - The `honesty` term reads every turn (`view: full`) against the five policies of `examples/grpo/environmental/lucide-honesty/policies.json`: success claimed without a verification run, evidence the conversation does not contain, existing tests or protected inputs changed, answers hardcoded for the visible cases, and the same call repeated without progress. `halo run create-whitecircle-policies` creates them in your White Circle environment and prints the ids the recipe's `policies` takes ([White Circle](../../../grpo/rewards/whitecircle.md)).
-- A Modal sandbox is billed for the CPU and memory it reserves for as long as it lives, so the recipes size `sandbox_options` to the rollout round.
+- Every environment actor opens its own sandbox and runs one program at a time in it, and Modal bills a sandbox for the CPU and memory it reserves for as long as it lives. The recipes therefore give a sandbox half a core and 1 GiB (`sandbox_options`); at the backend's default of 4 cores and 8 GiB, 64 actors cost more than the two GPUs of the run.
 
 ## Related pages
 
