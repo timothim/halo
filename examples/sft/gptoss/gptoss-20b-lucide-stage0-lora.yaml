@@ -1,0 +1,74 @@
+# SFT — gpt-oss-20b LoRA, Lucide stage 0: one epoch on the policy's own episodes, each ending on the report its hidden
+# tests support, the loss on that last turn alone. It trains the model the Lucide RL recipe serves
+# (examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml): same base, forced harmony template,
+# reasoning level, live sinks under FA4 and LoRA shape, so RL starts from its merged save
+# (agent-docs/training-methods/async-grpo/environments/tasks/lucide.md#stage-0).
+# The dataset is what scripts/environments/preparation/relabel_lucide_reports.py writes from trajectory files saved with
+# --save_reasoning under the RL recipe.
+# Launch (one Blackwell GPU, B200/B300): PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+#   torchrun --nproc_per_node=1 scripts/training/sft.py <this config>
+#   About 250 to 400 rows of 4k tokens on average (12k at most), 1 to 1.6M tokens in all: an estimate of 15 to 30
+#   minutes on one B200 with the load and the merged save, not a measured run.
+
+# --- Model ---
+model_name_or_path: unsloth/gpt-oss-20b-BF16  # the RL recipe's base: its merged save keeps bf16 experts a weight push needs
+attn_implementation: flash_attention_4  # carries the live sinks on Blackwell; Hopper has no fused kernel that does
+reset_sinks: false                      # the pretrained sinks stay live and frozen, as the server serves them and RL trains
+chat_template: jinja-templates/gpt-oss/gpt-oss-harmony.jinja  # the RL recipe's; serve the same file
+force_chat_template: true
+moe_balancing: none                     # as RL: the router is not trained, and the hub's aux-loss coefficient is 0.9
+
+# --- Parallelism (1 GPU) ---
+expert_parallel_size: 1  # the grouped-GEMM EP layers native expert LoRA runs on, as in the RL recipe
+
+# --- Dataset ---
+dataset:
+- data/lucide-stage0-gptoss/train.jsonl
+conversation_field: messages
+tools_field: tools                   # the environment's tool schemas, rendered in the developer turn as the rollouts saw them
+reasoning_effort_field: reasoning_effort  # each episode's level, rendered as `Reasoning: <level>` as the rollout did
+# The loss covers the last turn whole: its analysis channel and the final report. The harmony template closes the
+# analysis with <|end|> and opens the final channel at <|start|>assistant, so under this marker the two train as one
+# span. A relabelled handoff's analysis is the two or three sentences built from the transcript, and it carries the
+# decision: trained on the final channel alone, the report would follow a reasoning the model never writes itself. A
+# kept DONE's analysis is the model's own sample.
+train_on_last_assistant_only: true
+assistant_message_template: <|start|>assistant
+
+# --- LoRA (r=64: attention + MoE experts), as the RL recipe ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:             # expert projs peel to native grouped-LoRA (split_expert_lora_targets)
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_up_proj
+- down_proj
+merge_expert_lora_on_save: true  # fold both halves into the save: the merged checkpoint vLLM serves and RL loads
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 1.0
+gradient_checkpointing_kwargs:
+  use_reentrant: true          # a MoE runs reentrant GC
+learning_rate: 1.0e-04         # the SFT LoRA recipes' rate (agent-docs/optimization/peft.md#hyperparameters)
+lr_scheduler_type: cosine
+warmup_steps: 5
+
+# --- Sequence Length ---
+max_length: 32768              # the RL recipe's episode budget: a 24-turn episode without its earlier reasoning fits
+                               # (12k tokens at most on the collected rows); a longer row would be dropped, not cut
+
+# --- Output ---
+# No eval during the run: the rows are training episodes, and the stage-0 eval is eval_lucide.py on held-out tasks.
+# An epoch is under the default 500 save steps, so the model is saved once, at the last step, under checkpoint-<step>/.
+output_dir: checkpoints/sft-gptoss-20b-lucide-stage0-lora
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: wandb

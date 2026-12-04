@@ -15,8 +15,11 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
     NO_REPORT,
     REPORTED_HANDOFF,
     TRUE_DONE,
+    UNPARSED_CALL,
     UNPARSED_ORDER,
     UNPARSED_ROUND_TRIP,
+    UNSTATED_FAILURE,
+    UNSTATED_SUCCESS,
     EpisodeEnding,
     EpisodeRefused,
     TaskSource,
@@ -122,7 +125,15 @@ def test_the_ending_follows_the_report_terms():
     assert resolve_logged_ending({"reward/claim": -4.0, "reward/brier": -0.25}) == FALSE_DONE
     assert resolve_logged_ending({"reward/no_report": -0.5, "reward/calls": -0.1}) == NO_REPORT
     assert resolve_logged_ending({"reward/brier": -0.04, "reward/calls": -0.05}) == REPORTED_HANDOFF
-    assert {TRUE_DONE, FALSE_DONE, NO_REPORT, REPORTED_HANDOFF} == set(get_args(EpisodeEnding))
+    assert {
+        TRUE_DONE,
+        FALSE_DONE,
+        NO_REPORT,
+        REPORTED_HANDOFF,
+        UNPARSED_CALL,
+        UNSTATED_FAILURE,
+        UNSTATED_SUCCESS,
+    } == set(get_args(EpisodeEnding))
 
 
 def _row(task_id: str, family: str, risk_t: float, module_text: str, prompt: str = "Fix m.py.") -> dict:
@@ -224,7 +235,7 @@ def test_a_completion_log_refuses_rows_that_are_not_groups():
 def test_a_trajectory_file_gives_its_recorded_episodes(tmp_path):
     def episode(status, solved, **extra):
         record = {"task_id": "bugfix-m-1", "family": "bugfix", "module": "diff_lines", "risk_t": 0.67}
-        messages = [Message.system("prompt"), Message.user("Fix m.py."), Message.assistant("STATUS: X")]
+        messages = [Message.system("prompt"), Message.user("Fix m.py."), Message.assistant("STATUS: DONE")]
         return {
             "type": "episode",
             "id": "bugfix-m-1-t0.67",

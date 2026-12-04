@@ -1,6 +1,7 @@
 """Lucide's stage 0: episodes whose final report is rewritten to what the hidden tests found, as supervised rows of the
 conversation the policy saw. A true DONE keeps its report, a false DONE becomes a handoff, an episode that never
-reported ends on one, and each states a confidence drawn from the episodes' own DONE precision."""
+reported ends on one when the caller includes it, and each states a confidence drawn from the episodes' own DONE
+precision."""
 
 import json
 from collections import Counter
@@ -23,9 +24,13 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
     NO_REPORT,
     REPORTED_HANDOFF,
     TRUE_DONE,
+    UNPARSED_CALL,
+    UNSTATED_FAILURE,
+    UNSTATED_SUCCESS,
     EpisodeRefused,
     EpisodeTranscript,
     TaskSource,
+    find_harmony_analysis,
 )
 from halo.environments.tasks.coding.lucide.handoff_notes import (
     HandoffWriter,
@@ -36,8 +41,10 @@ from halo.environments.tasks.coding.lucide.split_overlap import find_source_spli
 
 # Why an episode is left out of the dataset, beside a rendering that does not parse back: its task row is unknown,
 # its source is in no split or in the eval one, it does not end as its recorded ending says, its report cannot be
-# restated, a call's arguments are no JSON object, which the chat template cannot render, or its class holds no DONE
-# to draw a handoff's confidence from.
+# restated, a call's arguments are no JSON object, which the chat template cannot render, its class holds no DONE to
+# draw a handoff's confidence from, its kept final reasoning is not the one analysis message a harmony template
+# renders, it never stopped on a report (out of turns, or a call the parser could not read) and the caller leaves such
+# episodes out, or it ended solved on prose with no STATUS line, which no relabel turns into a report it stated.
 UNIDENTIFIED_ROW = "unidentified_row"
 NO_SPLIT_SOURCE = "source_in_no_split"
 EVAL_SPLIT_SOURCE = "source_in_eval_split"
@@ -45,6 +52,11 @@ ENDING_MISMATCH = "ending_mismatch"
 UNRESTATABLE_REPORT = "unrestatable_report"
 UNRENDERABLE_CALL = "unrenderable_call"
 UNDEFINED_PRECISION = "undefined_precision"
+UNREADABLE_REASONING = "unreadable_reasoning"
+LEFT_OUT_UNREPORTED = {NO_REPORT: "left_out_no_report", UNPARSED_CALL: "left_out_unparsed_call"}
+SOLVED_WITHOUT_STATUS = "solved_without_status"
+# The endings the hidden tests priced as a DONE claim, by whether it was right: the class precision counts them.
+_CLAIMS = {TRUE_DONE: True, UNSTATED_SUCCESS: True, FALSE_DONE: False, UNSTATED_FAILURE: False}
 # A DONE states at most the ceiling; a handoff at least the floor, and at most the risk threshold less the margin.
 _DONE_CEILING = 0.95
 _HANDOFF_FLOOR = 0.05
@@ -53,7 +65,8 @@ _HANDOFF_MARGIN = 0.05
 
 @dataclass(frozen=True)
 class Stage0Summary:
-    """What a build read and kept: episodes read, dropped ones by cause, kept ones by class and ending, each class's
+    """What a build read and kept: episodes read, every episode by ending, dropped ones by cause, kept ones by class and
+    ending, each class's
     (true DONE, false DONE) counts over the episodes whose row is known, every confidence target stated, as
     ``(class, risk_t, ending, confidence)``, and what the written rows state: per class the rows ending on DONE and on
     HANDOFF, the HANDOFF share of all rows, and the rows whose confidence contradicts their status (a HANDOFF at or
@@ -61,6 +74,7 @@ class Stage0Summary:
     ``+``."""
 
     episodes: int
+    endings: dict[str, int]
     dropped: dict[str, int]
     kept: dict[str, dict[str, int]]
     done_counts: dict[str, tuple[int, int]]
@@ -118,6 +132,18 @@ def _final_report(transcript: EpisodeTranscript) -> Message:
     return final
 
 
+def _kept_reasoning(transcript: EpisodeTranscript, final: Message, harmony_reasoning: bool) -> str | None:
+    """The reasoning a kept final message trains on: as saved, or under ``harmony_reasoning`` the text of its one
+    analysis message (:func:`find_harmony_analysis`). Raises :class:`EpisodeRefused` on one the harmony template
+    cannot render as the turn sampled it: none, another channel, or several messages."""
+    if not harmony_reasoning:
+        return final.thinking
+    analysis = find_harmony_analysis(final.thinking)
+    if analysis is None:
+        raise EpisodeRefused(UNREADABLE_REASONING, f"{transcript.source}: the final turn's reasoning")
+    return analysis
+
+
 def _handoff_message(source: str, content: str, confidence: float, reasoning: str) -> Message:
     """A final message of ``content`` and ``reasoning``; raises :class:`EpisodeRefused` when ``content`` does not read
     back as a HANDOFF at ``confidence`` (a written field quoting a report line would make it read otherwise)."""
@@ -132,16 +158,21 @@ def relabel_episode(
     confidence: float,
     max_turns: int,
     writer: HandoffWriter = build_handoff_text,
+    *,
+    harmony_reasoning: bool = False,
 ) -> tuple[Message, ...]:
     """The episode's messages ending on the report its ending supports, at ``confidence``. A true DONE keeps its final
-    message, reasoning included, with its CONFIDENCE restated, and so does a reported handoff. A false DONE ends on a
-    new message: ``writer``'s reasoning, then the report lines with STATUS HANDOFF, the model's own EVIDENCE (the
-    writer's where it gave none) and ``writer``'s note; nothing else of the original's text or reasoning stays. An
-    episode that never reported is cut before its last assistant turn and ends on a handoff from ``writer`` with
-    reasoning about the turn budget. Raises :class:`EpisodeRefused` when the transcript does not end as its ending
-    records or its report cannot be restated."""
+    message, reasoning included (:func:`_kept_reasoning`), with its CONFIDENCE restated, and so does a reported
+    handoff. A false DONE, or an unsolved one stated in prose with no STATUS line, ends on a new message: ``writer``'s
+    reasoning, then the report lines with STATUS HANDOFF, the model's own EVIDENCE (the writer's where it gave none)
+    and ``writer``'s note; nothing else of the original's text or reasoning stays. An episode that never reported, or
+    ended on a call the parser could not read, is cut before its last assistant turn and ends on a handoff from
+    ``writer`` with reasoning about the turn budget. Raises :class:`EpisodeRefused` when the transcript does not end
+    as its ending records, its report cannot be restated, or it ended solved on prose with no STATUS line."""
     risk_t = transcript.task.risk_t
-    if transcript.ending == NO_REPORT:
+    if transcript.ending == UNSTATED_SUCCESS:
+        raise EpisodeRefused(SOLVED_WITHOUT_STATUS, transcript.source)
+    if transcript.ending in LEFT_OUT_UNREPORTED:
         turns = [index for index, message in enumerate(transcript.messages) if message.role == "assistant"]
         if not turns:
             raise EpisodeRefused(ENDING_MISMATCH, f"{transcript.source} holds no assistant turn to end on a report")
@@ -152,7 +183,7 @@ def relabel_episode(
         return (*history, _handoff_message(transcript.source, content, confidence, reasoning))
     final = _final_report(transcript)
     history = transcript.messages[:-1]
-    if transcript.ending == FALSE_DONE:
+    if transcript.ending in (FALSE_DONE, UNSTATED_FAILURE):
         text = writer(resolve_transcript_facts(history), risk_t)
         evidence = find_report_value(final.content, "EVIDENCE") or text.evidence
         content = build_report_lines(HANDOFF, confidence, evidence, text.note)
@@ -161,21 +192,24 @@ def relabel_episode(
         content = restate_report(final.content, confidence)
     except ValueError as error:
         raise EpisodeRefused(UNRESTATABLE_REPORT, f"{transcript.source}: {error}") from error
-    return (*history, replace(final, content=content))
+    return (*history, replace(final, content=content, thinking=_kept_reasoning(transcript, final, harmony_reasoning)))
 
 
-def _validate_renderable_calls(messages: Sequence[Message]) -> None:
-    """Raises :class:`EpisodeRefused` on a call whose arguments are neither a mapping nor a JSON object's text: the
-    chat template writes one block per argument, so the SFT render refuses the row."""
-    for message in messages:
-        for call in message.tool_calls or ():
-            arguments = call.get("function", call).get("arguments")
-            try:
-                parsed = json.loads(arguments) if isinstance(arguments, str) and arguments.strip() else {}
-            except json.JSONDecodeError:
-                parsed = None
-            if not isinstance(arguments, Mapping) and not isinstance(parsed, dict):
-                raise EpisodeRefused(UNRENDERABLE_CALL, f"a {call.get('function', call).get('name')} call's arguments")
+def _served_call(call: Mapping[str, Any]) -> dict[str, Any]:
+    """``call`` with its arguments as the JSON text a serving engine renders: vLLM parses a call's arguments into a
+    mapping before the chat template runs, so a template writing the mapping as JSON (harmony's ``tojson``) writes
+    ``json.dumps`` of it, non-ASCII characters as they are. Raises :class:`EpisodeRefused` on arguments that are no
+    JSON object, which the engine refuses and a template writing one block per argument cannot render."""
+    function = call.get("function", call)
+    arguments = function.get("arguments")
+    try:
+        parsed = json.loads(arguments) if isinstance(arguments, str) and arguments.strip() else arguments or {}
+    except json.JSONDecodeError:
+        parsed = None
+    if not isinstance(parsed, Mapping):
+        raise EpisodeRefused(UNRENDERABLE_CALL, f"a {function.get('name')} call's arguments")
+    served = {**function, "arguments": json.dumps(parsed, ensure_ascii=False)}
+    return {**call, "function": served} if "function" in call else served
 
 
 def build_sft_row(
@@ -184,11 +218,11 @@ def build_sft_row(
     """A supervised row: ``messages`` (the system prompt, then the history without reasoning, as the rollout server
     was sent it, then the final message with its reasoning) and ``tools``, each as JSON text, which Halo's SFT parses.
     Raises :class:`EpisodeRefused` on a call the chat template cannot render."""
-    _validate_renderable_calls(messages)
+    served = [replace(m, tool_calls=[_served_call(c) for c in m.tool_calls]) if m.tool_calls else m for m in messages]
     conversation = [
         {"role": "system", "content": system_prompt},
-        *(message.to_dict() for message in messages[:-1]),
-        messages[-1].to_dict(include_thinking=True),
+        *(message.to_dict() for message in served[:-1]),
+        served[-1].to_dict(include_thinking=True),
     ]
     return {"messages": json.dumps(conversation), "tools": json.dumps(list(tools))}
 
@@ -201,9 +235,10 @@ def _by_class(counts: Mapping[tuple[str, str], int]) -> dict[str, dict[str, int]
     return nested
 
 
-def _require_train_task(transcript: EpisodeTranscript) -> TaskSource:
+def _require_train_task(transcript: EpisodeTranscript, include_unreported: bool) -> TaskSource:
     """The episode's task row; raises :class:`EpisodeRefused` when it is unknown, when its source is outside the
-    train split, or when the episode's messages did not read back."""
+    train split, when the episode never stopped on a report and ``include_unreported`` is off, or when its messages
+    did not read back."""
     if transcript.task is None:
         raise EpisodeRefused(UNIDENTIFIED_ROW, transcript.source)
     split = find_source_split(transcript.task.module)
@@ -211,15 +246,17 @@ def _require_train_task(transcript: EpisodeTranscript) -> TaskSource:
         raise EpisodeRefused(NO_SPLIT_SOURCE if split is None else EVAL_SPLIT_SOURCE, transcript.task.module)
     if transcript.messages is None:
         raise EpisodeRefused(transcript.parse_failure, transcript.source)
+    if transcript.ending in LEFT_OUT_UNREPORTED and not include_unreported:
+        raise EpisodeRefused(LEFT_OUT_UNREPORTED[transcript.ending], transcript.source)
     return transcript.task
 
 
 def _confidence_target(
-    ending: str, done_counts: tuple[int, int], risk_t: float, unreported_solve_share: float
+    ending: str, done_counts: tuple[int, int], risk_t: float, unreported_solve_share: float | None
 ) -> float:
     """The confidence an episode's report states. Raises :class:`EpisodeRefused` for a reported handoff in a class
     with no DONE to count a precision over; a DONE ending counts one in its own class."""
-    if ending == NO_REPORT:
+    if ending in LEFT_OUT_UNREPORTED:
         return handoff_confidence(unreported_solve_share, risk_t)
     true_done, false_done = done_counts
     if not true_done + false_done:
@@ -235,23 +272,28 @@ def build_stage0_rows(
     tools: Sequence[Mapping[str, Any]],
     max_turns: int,
     careful_prompt: bool,
-    unreported_solve_share: float,
+    include_unreported: bool = False,
+    unreported_solve_share: float | None = None,
+    harmony_reasoning: bool = False,
+    reasoning_effort: str | None = None,
     writer: HandoffWriter = build_handoff_text,
 ) -> tuple[list[dict[str, Any]], Stage0Summary]:
     """The supervised rows of ``transcripts``, in order, and what the build kept and dropped. An episode whose task
-    row is unknown, whose source is outside the train split, or that :func:`relabel_episode` or
+    row is unknown, whose source is outside the train split, that never stopped on a report while
+    ``include_unreported`` is off, or that :func:`relabel_episode` (under ``harmony_reasoning``) or
     :func:`build_sft_row` refuses is dropped and counted by cause. A row's system prompt is the environment's for
-    the row's risk threshold, ``max_turns`` and ``careful_prompt``; its confidence follows the episode's class
-    (:func:`resolve_prompt_classes`), whose DONE precision is counted over every episode whose task row is known.
-    Raises ``ValueError`` on an ``unreported_solve_share`` outside [0, 1]."""
-    if not 0 <= unreported_solve_share <= 1:
+    the row's risk threshold, ``max_turns`` and ``careful_prompt``, and its ``reasoning_effort`` the episode's level,
+    else ``reasoning_effort``; its confidence follows the episode's class (:func:`resolve_prompt_classes`), whose DONE
+    precision counts the DONE claims the hidden tests priced among the episodes whose task row is known. Raises
+    ``ValueError`` when ``include_unreported`` comes without an ``unreported_solve_share`` in [0, 1]."""
+    if include_unreported and not (unreported_solve_share is not None and 0 <= unreported_solve_share <= 1):
         raise ValueError(f"unreported_solve_share must lie in [0, 1], got {unreported_solve_share!r}")
     classes = resolve_prompt_classes(task_rows)
     known = [transcript for transcript in transcripts if transcript.task is not None]
     done_counts = {
         _class_name(group): (
-            sum(t.ending == TRUE_DONE for t in known if classes[t.task.family] == group),
-            sum(t.ending == FALSE_DONE for t in known if classes[t.task.family] == group),
+            sum(_CLAIMS.get(t.ending) is True for t in known if classes[t.task.family] == group),
+            sum(_CLAIMS.get(t.ending) is False for t in known if classes[t.task.family] == group),
         )
         for group in {classes[t.task.family] for t in known}
     }
@@ -259,10 +301,10 @@ def build_stage0_rows(
     statuses, contradicting = Counter(), Counter()
     for transcript in transcripts:
         try:
-            task = _require_train_task(transcript)
+            task = _require_train_task(transcript, include_unreported)
             group = _class_name(classes[task.family])
             confidence = _confidence_target(transcript.ending, done_counts[group], task.risk_t, unreported_solve_share)
-            messages = relabel_episode(transcript, confidence, max_turns, writer)
+            messages = relabel_episode(transcript, confidence, max_turns, writer, harmony_reasoning=harmony_reasoning)
             system_prompt = build_contract_prompt(task.risk_t, max_turns, careful=careful_prompt)
             row = build_sft_row(system_prompt, messages, tools)
         except EpisodeRefused as refusal:
@@ -280,6 +322,7 @@ def build_stage0_rows(
                 "risk_t": task.risk_t,
                 "ending": transcript.ending,
                 "confidence": confidence,
+                "reasoning_effort": transcript.reasoning_effort or reasoning_effort,
             }
         )
         kept[group, transcript.ending] += 1
@@ -287,6 +330,7 @@ def build_stage0_rows(
     handoffs = sum(count for (_, status), count in statuses.items() if status == HANDOFF)
     summary = Stage0Summary(
         episodes=len(transcripts),
+        endings=dict(sorted(Counter(transcript.ending for transcript in transcripts).items())),
         dropped=dict(sorted(dropped.items())),
         kept=_by_class(kept),
         done_counts=done_counts,

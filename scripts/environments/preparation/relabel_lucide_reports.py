@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 """Build Lucide's stage-0 SFT dataset: the policy's own episodes, each ending on the report its hidden-test outcome
-supports. A true DONE and a reported HANDOFF keep their final message with its confidence restated; a false DONE is
-written anew as a HANDOFF keeping only its EVIDENCE line; an episode that never reported is cut before its last turn
-and ends on a handoff. What is written says only what the transcript shows: the files changed, the last run and its
-first lines of output, the last error of the workspace, and what ran after the last change.
+supports. A true DONE and a reported HANDOFF keep their final message with its confidence restated; a false DONE, or
+an unsolved ending in prose with no STATUS line, is written anew as a HANDOFF keeping only its EVIDENCE line. An
+episode that never stopped on a report (out of turns, or ended on a tool call the server could not parse) is left
+out, or with --include_unreported cut before its last turn and ended on a handoff. What is written says only what the
+end of the transcript shows: the files changed and the last run with the one line it printed.
 
 A class is the set of families whose task rows share a prompt, and p its DONE precision over the episodes read. A DONE
 states min(0.95, max(p, t)), a relabelled false DONE or a kept HANDOFF max(0.05, min(p, t - 0.05)), and a handoff out
@@ -11,7 +12,7 @@ of turns max(0.05, min(u, t - 0.05)), with t the row's risk threshold and u --un
 
     python scripts/environments/preparation/relabel_lucide_reports.py \\
         --completion_logs <run>/completions/completions_000[0-9][0-9]/rank*.parquet --group_size 8 \\
-        --task_rows lucide-train.jsonl --unreported_solve_share 0.4 \\
+        --task_rows lucide-train.jsonl \\
         --training_config examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml \\
         --output_dir data/lucide-stage0
 
@@ -42,8 +43,8 @@ def parse_args() -> argparse.Namespace:
         "--trajectories",
         nargs="*",
         default=[],
-        help="Trajectory files eval_lucide.py or eval_env.py --save_trajectories wrote. They save no reasoning, so a "
-        "report kept or relabelled from them carries none.",
+        help="Trajectory files eval_lucide.py or eval_env.py --save_trajectories wrote. A report kept from them carries "
+        "its reasoning only where they were written with --save_reasoning.",
     )
     p.add_argument(
         "--task_rows",
@@ -58,17 +59,25 @@ def parse_args() -> argparse.Namespace:
         "and system prompt.",
     )
     p.add_argument(
+        "--include_unreported",
+        action="store_true",
+        help="Keep the episodes that never stopped on a report, each cut before its last turn and ended on a handoff. "
+        "Off, they are dropped: an SFT on such cuts teaches a handoff wherever work is unfinished.",
+    )
+    p.add_argument(
         "--unreported_solve_share",
         type=float,
-        required=True,
         help="u: the share of the episodes that never reported which the hidden tests found solved, which a "
-        "completion log does not record (from the run's metrics: (solve_rate - claimed_success) / no_report).",
+        "completion log does not record (from the run's metrics: (solve_rate - claimed_success) / no_report). Needed "
+        "with --include_unreported.",
     )
     p.add_argument("--output_dir", required=True, help="Directory to write train.jsonl and summary.json to.")
     p.add_argument("--overwrite", action="store_true", help="Replace a stage-0 dataset already at --output_dir.")
     args = p.parse_args()
     if not args.completion_logs and not args.trajectories:
         p.error("pass --completion_logs, --trajectories or both")
+    if args.include_unreported and args.unreported_solve_share is None:
+        p.error("--include_unreported needs --unreported_solve_share")
     if args.completion_logs and (args.group_size is None or args.group_size < 1):
         p.error("--completion_logs needs --group_size, the run's num_generations")
     return args

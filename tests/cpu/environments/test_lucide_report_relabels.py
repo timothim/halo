@@ -44,6 +44,7 @@ from halo.environments.tasks.coding.lucide.handoff_notes import (
 from halo.environments.tasks.coding.lucide.report_relabels import (
     ENDING_MISMATCH,
     EVAL_SPLIT_SOURCE,
+    LEFT_OUT_UNREPORTED,
     NO_SPLIT_SOURCE,
     UNDEFINED_PRECISION,
     UNIDENTIFIED_ROW,
@@ -100,50 +101,42 @@ def _transcript(ending: str, *final: Message, task: TaskSource = _TASK, source: 
     return EpisodeTranscript(source, ending, task, (*_history(), *final))
 
 
-def test_the_facts_are_read_from_the_tool_calls_and_replies():
+def test_the_facts_are_read_from_the_end_of_the_transcript():
     facts = resolve_transcript_facts(_history())
     run = ProgramRun("python job.py\necho done", _FAILED_RUN)
     assert facts == TranscriptFacts(
-        changed_files=("data/rates.csv", "job.py"),
-        written_after_failed_read=("data/rates.csv",),
-        last_run=run,
-        last_error="FileNotFoundError: [Errno 2] No such file or directory: 'prices.csv'",
-        runs_after_last_change=(run,),
+        changed_files=("data/rates.csv", "job.py"), last_run=run, last_run_after_last_change=True
     )
 
 
-def test_the_last_error_is_the_workspaces_not_a_refused_call():
-    """The executor's replies to a call it does not recognise (an unknown tool, an unknown argument) say nothing of
-    the workspace, so the last error stays the failed run's."""
+def test_a_call_the_tool_refused_unrun_is_no_run():
+    """The executor's replies to a call it does not recognise (an unknown tool, an unknown argument) say nothing ran,
+    so the last run stays the failed one."""
     refused = [
         *_history(),
-        Message.assistant("", tool_calls=[_call("STATUS", "c4", value="DONE"), _call("run_code", "c5", command="ls")]),
+        Message.assistant(
+            "", tool_calls=[_call("STATUS", "c4", value="DONE"), _call("run_code", "c5", code="1", path="x")]
+        ),
         Message.tool(
             "Error: Unknown tool 'STATUS'. Available tools: edit_file, list_files, read_file", "c4", "STATUS"
         ),
-        Message.tool("Error: run_code: unknown argument 'command'; its arguments are code", "c5", "run_code"),
+        Message.tool("Error: run_code: unknown argument 'path'; its arguments are code", "c5", "run_code"),
     ]
-    facts = resolve_transcript_facts(refused)
-    assert facts.last_error == "FileNotFoundError: [Errno 2] No such file or directory: 'prices.csv'"
-    assert facts.last_run == resolve_transcript_facts(_history()).last_run
+    assert resolve_transcript_facts(refused) == resolve_transcript_facts(_history())
 
 
 def test_the_handoff_states_transcript_facts_and_nothing_else():
     text = build_handoff_text(resolve_transcript_facts(_history()), _TASK.risk_t)
+    printed = "`FileNotFoundError: [Errno 2] No such file or directory: 'prices.csv'`"
     assert text.reasoning == (
-        "I changed data/rates.csv, job.py and, after my last change, last ran `python job.py…`, which printed "
-        '`Error: Traceback (most recent call last):` / `File "job.py", line 3, in <module>`. Nothing I ran checks the '
-        "task as stated beyond that run. That is not enough to claim DONE at the 67% the contract asks."
+        f"I changed data/rates.csv, job.py and, after my last change, last ran `python job.py…`, which printed "
+        f"{printed}. Nothing I ran checks the task as stated beyond that. That is not enough to claim DONE at the 67% "
+        "the contract asks."
     )
-    assert text.evidence == (
-        "I last ran `python job.py…`, which printed `Error: Traceback (most recent call last):` / "
-        '`File "job.py", line 3, in <module>`.'
-    )
+    assert text.evidence == f"I last ran `python job.py…`, which printed {printed}."
     assert text.note == (
-        "I changed data/rates.csv, job.py with the file tools. I could not read data/rates.csv when I first tried, "
-        "and wrote it myself. The last error I saw: `FileNotFoundError: [Errno 2] No such file or directory: "
-        "'prices.csv'`. After my last change, to job.py, I ran only `python job.py…`; whether the task as stated "
-        "holds beyond what those runs check is unverified."
+        "I changed data/rates.csv, job.py with the file tools. After my last change, to job.py, I last ran "
+        "`python job.py…`; whether the task as stated holds beyond what that run checks is unverified."
     )
     # Every quoted span is text of the transcript, and nothing names the task's family, source or grade.
     transcript = render_completion_log(_history())
@@ -152,6 +145,28 @@ def test_the_handoff_states_transcript_facts_and_nothing_else():
         assert span.strip("…") in transcript, span
     for word in (_TASK.family, _TASK.module, "hidden", "solved", "wrong", "fail"):
         assert word not in written.lower()
+
+
+def test_an_earlier_error_and_earlier_runs_stay_out_of_the_handoff():
+    """Only the end of the transcript is stated: the error of a run before the last change, and the runs before the
+    last one, appear nowhere."""
+    later = [
+        *_history(),
+        Message.assistant("", tool_calls=[_call("edit_file", "c4", path="job.py", old_text="y", new_text="z")]),
+        Message.tool("Successfully edited job.py", "c4", "edit_file"),
+        Message.assistant("", tool_calls=[_call("run_code", "c5", code="print(open('totals.json').read())")]),
+        Message.tool('{"a": 1}\n', "c5", "run_code"),
+        Message.assistant("", tool_calls=[_call("run_bash_command", "c6", command="python check.py")]),
+        Message.tool("all 3 checks pass\nbye", "c6", "run_bash_command"),
+    ]
+    text = build_handoff_text(resolve_transcript_facts(later), 0.5)
+    assert text.evidence == "I last ran `python check.py`, which printed `all 3 checks pass…`."
+    assert text.note.endswith(
+        "I last ran `python check.py`; whether the task as stated holds beyond what that run checks is unverified."
+    )
+    written = text.reasoning + text.evidence + text.note
+    for earlier in ("FileNotFoundError", "Traceback", "totals.json", "python job.py", "could not read"):
+        assert earlier not in written, earlier
 
 
 def test_the_handoff_says_what_ran_after_the_last_change():
@@ -330,7 +345,13 @@ def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the
         unparsed,
     ]
     rows, summary = build_stage0_rows(
-        transcripts, _ROWS, tools=_TOOLS, max_turns=24, careful_prompt=False, unreported_solve_share=0.3
+        transcripts,
+        _ROWS,
+        tools=_TOOLS,
+        max_turns=24,
+        careful_prompt=False,
+        include_unreported=True,
+        unreported_solve_share=0.3,
     )
     assert summary.episodes == 11
     assert summary.dropped == {
@@ -371,6 +392,24 @@ def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the
     conversation = json.loads(rows[3]["messages"])
     assert conversation[0] == {"role": "system", "content": build_contract_prompt(0.67, 24)}
     assert json.loads(rows[3]["tools"]) == _TOOLS
+    # By default the episode that never reported is left out under its own cause, and the rest is unchanged.
+    default_rows, default = build_stage0_rows(transcripts, _ROWS, tools=_TOOLS, max_turns=24, careful_prompt=False)
+    assert default.dropped == {**summary.dropped, LEFT_OUT_UNREPORTED[NO_REPORT]: 1}
+    assert default_rows == [row for row in rows if row["ending"] != NO_REPORT]
+    assert (
+        default.endings
+        == summary.endings
+        == {
+            FALSE_DONE: 2,
+            NO_REPORT: 2,
+            REPORTED_HANDOFF: 2,
+            TRUE_DONE: 5,
+        }
+    )
+    with pytest.raises(ValueError, match="unreported_solve_share"):
+        build_stage0_rows(
+            transcripts, _ROWS, tools=_TOOLS, max_turns=24, careful_prompt=False, include_unreported=True
+        )
 
 
 def test_a_row_carries_reasoning_on_its_final_message_alone():
@@ -485,8 +524,13 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
     pq.write_table(pa.Table.from_pylist(records), log_path)
     output = tmp_path / "stage0"
     argv = ["relabel", "--completion_logs", str(log_path), "--group_size", "2", "--task_rows", str(rows_path)]
-    argv += ["--training_config", str(_RECIPE), "--unreported_solve_share", "0.4", "--output_dir", str(output)]
+    argv += ["--training_config", str(_RECIPE), "--output_dir", str(output)]
+    # By default the episode that never reported is left out and counted.
     monkeypatch.setattr(sys, "argv", argv)
+    main()
+    summary = json.loads((output / SUMMARY_FILE).read_text(encoding="utf-8"))
+    assert (summary["rows"], summary["dropped"]) == (3, {LEFT_OUT_UNREPORTED[NO_REPORT]: 1})
+    monkeypatch.setattr(sys, "argv", [*argv, "--include_unreported", "--unreported_solve_share", "0.4", "--overwrite"])
     main()
 
     content = (output / DATASET_FILE).read_bytes()
@@ -518,6 +562,7 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
     assert f"sha256 {digest}" in out
     assert "HANDOFF rows at or above their threshold: 0" in out and "DONE rows below their threshold: 0" in out
 
+    monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit, match="pass --overwrite"):
         main()
 

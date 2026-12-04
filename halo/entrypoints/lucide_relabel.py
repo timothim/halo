@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
+import yaml
 
 from halo.entrypoints.eval_contract import TrainingContract
 from halo.entrypoints.lucide_eval import resolve_eval_env_config
 from halo.environments.registry import build_environment
+from halo.environments.rollout_config import RANDOM_REASONING_EFFORT, VLLM_BACKEND
 from halo.environments.tasks.coding.lucide.environment import LucideEnvironment
 from halo.environments.tasks.coding.lucide.episode_transcripts import (
     EpisodeTranscript,
@@ -26,23 +28,36 @@ from halo.environments.tasks.coding.lucide.task_rows import save_task_rows
 # What the output directory holds: the rows, one JSON object per line, and the summary the run prints.
 DATASET_FILE = "train.jsonl"
 SUMMARY_FILE = "summary.json"
+# What a chat template writes where it renders reasoning in harmony's analysis channel (gpt-oss).
+_HARMONY_ANALYSIS_CHANNEL = "<|channel|>analysis<|message|>"
 
 
 @dataclasses.dataclass(frozen=True)
 class RecipeEnvironment:
     """What a row takes from the Lucide environment a recipe trains on: the tool schemas the rollout server is sent,
-    the turn cap and the careful-prompt setting its system prompt states."""
+    the turn cap and the careful-prompt setting its system prompt states, its fixed reasoning-effort level, and whether
+    a turn's saved reasoning carries harmony's channel words: a vLLM server renders gpt-oss's harmony template with
+    harmony parsing off, so its reasoning parser saves the analysis text after the bare channel word."""
 
     tools: list[dict[str, Any]]
     max_turns: int
     careful_prompt: bool
+    reasoning_effort: str | None = None
+    harmony_reasoning: bool = False
 
 
 def resolve_recipe_environment(training_config: str) -> RecipeEnvironment:
     """The Lucide environment ``training_config`` trains on, built from its config as the run builds it, on the local
     sandbox backend: the instance only states its tools and prompt, and runs no program. Exits on a recipe that
-    trains another environment."""
+    trains another environment, or draws a reasoning-effort level per episode, which a completion log does not
+    record."""
     contract = TrainingContract.load(training_config)
+    template = yaml.safe_load(Path(training_config).read_text(encoding="utf-8")).get("chat_template")
+    harmony = (
+        contract.async_config.rollout_backend == VLLM_BACKEND
+        and template is not None
+        and _HARMONY_ANALYSIS_CHANNEL in Path(template).read_text(encoding="utf-8")
+    )
     env_type = contract.env_config.environment_type
     config = {
         **resolve_eval_env_config(contract.env_config),
@@ -56,7 +71,14 @@ def resolve_recipe_environment(training_config: str) -> RecipeEnvironment:
                 f"--training_config trains environment_type {env_type!r}, a {type(env).__name__}; stage 0 relabels "
                 f"{LucideEnvironment.__name__} episodes only."
             )
-        return RecipeEnvironment(env.get_tools_schema(), env.max_turns, env.careful_prompt)
+        if env.reasoning_effort == RANDOM_REASONING_EFFORT:
+            raise SystemExit(
+                "--training_config draws a reasoning-effort level per episode; stage 0 renders every row at the one "
+                "level the recipe fixes. Relabel episodes of a recipe with a fixed reasoning_effort."
+            )
+        return RecipeEnvironment(
+            env.get_tools_schema(), env.max_turns, env.careful_prompt, env.reasoning_effort, harmony
+        )
     finally:
         env.close()
 
@@ -80,7 +102,9 @@ def _read_transcripts(
 
 
 def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -> list[str]:
-    lines = [f"episodes read: {summary.episodes}", f"kept: {rows}", "dropped by cause:"]
+    lines = [f"episodes read: {summary.episodes}", "episodes by ending:"]
+    lines += [f"  {ending}: {count}" for ending, count in summary.endings.items()]
+    lines += [f"kept: {rows}", "dropped by cause:"]
     lines += [f"  {cause}: {count}" for cause, count in summary.dropped.items()]
     lines.append("kept by class and ending:")
     lines += [f"  {group}: {endings}" for group, endings in summary.kept.items()]
@@ -121,7 +145,10 @@ def run_lucide_relabel(args: argparse.Namespace) -> str:
         tools=recipe.tools,
         max_turns=recipe.max_turns,
         careful_prompt=recipe.careful_prompt,
+        include_unreported=args.include_unreported,
         unreported_solve_share=args.unreported_solve_share,
+        harmony_reasoning=recipe.harmony_reasoning,
+        reasoning_effort=recipe.reasoning_effort,
     )
     summary = dataclasses.replace(
         summary,

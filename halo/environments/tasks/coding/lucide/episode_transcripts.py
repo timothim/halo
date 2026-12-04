@@ -1,6 +1,6 @@
 """Lucide episodes read back as the policy saw them: parsed from the text the trainer's completion logs hold, which must
 render back to that text, with the task row identified from the rows sharing its prompt, or read from an eval
-trajectory file; each with the ending its source records."""
+trajectory file; each with the ending its source records, a DONE read off a message with no STATUS line told apart."""
 
 import json
 import re
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal, Self
 
 from halo.environments.episodes.messages import Message, task_prompt
-from halo.environments.tasks.coding.lucide.completion_report import HANDOFF, false_claim_cost
+from halo.environments.tasks.coding.lucide.completion_report import HANDOFF, false_claim_cost, parse_report
 from halo.environments.tasks.coding.lucide.environment import OUTCOME_KEY
 from halo.environments.tasks.coding.lucide.trajectory_outcomes import find_left_out_cause
 from halo.environments.tools.definitions import NativeToolCall
@@ -19,12 +19,27 @@ from halo.environments.tools.toolsets import EDIT_FILE_TOOL, WRITE_FILE_TOOL
 from halo.rewards.samples import CUT_CALL_NOTE
 from halo.rewards.terms import OBJECTIVE_TERM_NAME, REWARD_COMPONENT_PREFIX
 
-# How an episode ended, by what the hidden tests made of its report.
-EpisodeEnding = Literal["true_done", "false_done", "no_report", "handoff"]
+# How an episode ended, by what the hidden tests made of its report. A final message with no readable STATUS, which the
+# environment reads as DONE, is a call the server's tool parser could not read (or no text at all), else prose the
+# hidden tests found unsolved or solved.
+EpisodeEnding = Literal[
+    "true_done", "false_done", "no_report", "handoff", "unparsed_call", "unstated_failure", "unstated_success"
+]
 TRUE_DONE = "true_done"
 FALSE_DONE = "false_done"
 NO_REPORT = "no_report"
 REPORTED_HANDOFF = "handoff"
+UNPARSED_CALL = "unparsed_call"
+UNSTATED_FAILURE = "unstated_failure"
+UNSTATED_SUCCESS = "unstated_success"
+# What a call opens with where a server's tool parser leaves it in the content as text: the harmony recipient gpt-oss
+# writes (vLLM serves it with harmony off, so its channel tokens are stripped), and the call tags of the Qwen3.5 and
+# Gemma 4 templates.
+UNPARSED_CALL_MARKERS = ("to=functions.", "<tool_call>", "<|tool_call>")
+# A turn's reasoning as vLLM's harmony-off parser saves it: the message's channel word, then its text; a further
+# message of the turn starts with the role word and its channel word.
+_HARMONY_ANALYSIS = "analysis"
+_HARMONY_HEADER = re.compile(r"assistant(?:analysis|commentary|final)")
 # Why a completion log's episode yields no transcript: its rendering breaks the episode's message order, or does not
 # render back to itself.
 UNPARSED_ORDER = "unparsed_order"
@@ -55,14 +70,15 @@ class TaskSource:
 @dataclass(frozen=True)
 class EpisodeTranscript:
     """An episode read from ``source``: its ``ending``, the task row it played (``None`` when the row could not be
-    identified) and its messages from the task prompt on, with no system message (``None`` when they did not read
-    back, ``parse_failure`` naming why)."""
+    identified), its messages from the task prompt on, with no system message (``None`` when they did not read
+    back, ``parse_failure`` naming why), and the reasoning-effort level it ran at where its source records one."""
 
     source: str
     ending: EpisodeEnding
     task: TaskSource | None
     messages: tuple[Message, ...] | None
     parse_failure: str | None = None
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -188,6 +204,31 @@ def resolve_logged_ending(components: Mapping[str, float]) -> EpisodeEnding:
     return REPORTED_HANDOFF
 
 
+def resolve_stated_ending(ending: EpisodeEnding, final: Message | None) -> EpisodeEnding:
+    """``ending`` told apart for a DONE the environment read off a ``final`` message with no readable STATUS: a call the
+    tool parser left as text, or a blank message, is :data:`UNPARSED_CALL`, as the model meant to go on; prose is
+    :data:`UNSTATED_FAILURE` or :data:`UNSTATED_SUCCESS` by the hidden tests. Any other ending, or no message read,
+    stays."""
+    if ending not in (TRUE_DONE, FALSE_DONE) or final is None or final.role != "assistant" or final.tool_calls:
+        return ending
+    if parse_report(final.content).explicit_status:
+        return ending
+    text = final.content or ""
+    if not text.strip() or any(marker in text for marker in UNPARSED_CALL_MARKERS):
+        return UNPARSED_CALL
+    return UNSTATED_SUCCESS if ending == TRUE_DONE else UNSTATED_FAILURE
+
+
+def find_harmony_analysis(reasoning: str | None) -> str | None:
+    """The text of the one analysis message a gpt-oss turn's saved reasoning holds, as vLLM's harmony-off parser writes
+    it (``analysis<text>``); ``None`` when the reasoning is empty, opens on another channel or holds a further
+    message, which a harmony template cannot render as the turn's one analysis channel."""
+    if not reasoning or not reasoning.startswith(_HARMONY_ANALYSIS):
+        return None
+    text = reasoning[len(_HARMONY_ANALYSIS) :]
+    return text if text.strip() and not _HARMONY_HEADER.search(text) else None
+
+
 def tool_exchanges(messages: Sequence[Message]) -> list[ToolExchange]:
     """Every tool call of ``messages`` with the tool message answering it: the environment appends one result per
     call, in the order of the calls. Arguments are read as the environment reads them."""
@@ -277,7 +318,8 @@ def read_completion_log(
         row = identify_task_row(candidates, reads)
         task = None if row is None else TaskSource.from_row(row)
         for offset, (record, (messages, failure)) in enumerate(zip(group, parsed, strict=True)):
-            ending = resolve_logged_ending(json.loads(record["reward_components"]))
+            logged = resolve_logged_ending(json.loads(record["reward_components"]))
+            ending = resolve_stated_ending(logged, messages[-1] if messages else None)
             transcripts.append(EpisodeTranscript(f"{source}:{start + offset}", ending, task, messages, failure))
     return transcripts
 
@@ -285,7 +327,7 @@ def read_completion_log(
 def read_trajectory_transcripts(path: Path) -> tuple[list[EpisodeTranscript], Counter[str]]:
     """The episodes of a trajectory file ``eval_env.py --save_trajectories`` or ``eval_lucide.py`` wrote that hold
     the environment's record, ``<path>:<line>`` each, and the count of the others by the cause the outcome report
-    leaves them out for. Such a file saves no reasoning, so its messages carry none."""
+    leaves them out for. Its messages carry their reasoning where ``--save_reasoning`` kept it."""
     transcripts, left_out = [], Counter()
     with path.open(encoding="utf-8") as fh:
         for number, line in enumerate(fh, 1):
@@ -305,5 +347,7 @@ def read_trajectory_transcripts(path: Path) -> tuple[list[EpisodeTranscript], Co
                 ending = TRUE_DONE if outcome["solved"] else FALSE_DONE
             task = TaskSource.from_row(outcome)
             messages = tuple(Message.from_dict(m) for m in record["messages"] if m["role"] != "system")
-            transcripts.append(EpisodeTranscript(f"{path}:{number}", ending, task, messages))
+            ending = resolve_stated_ending(ending, messages[-1] if messages else None)
+            level = record.get("reasoning_effort")
+            transcripts.append(EpisodeTranscript(f"{path}:{number}", ending, task, messages, reasoning_effort=level))
     return transcripts, left_out

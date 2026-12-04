@@ -224,39 +224,44 @@ Four recipes train on the environment with environmental GRPO and a vLLM rollout
 
 ## Stage 0
 
-A light SFT before RL makes the report appear in the policy's own episodes. `relabel_lucide_reports.py` (`halo/entrypoints/lucide_relabel.py`) rewrites each episode's final report to what its hidden tests found, and `examples/sft/qwen3_5/qwen3.5-9b-lucide-stage0-lora.yaml` trains one epoch on that final turn alone.
+A light SFT before RL makes the report appear in the policy's own episodes. `relabel_lucide_reports.py` (`halo/entrypoints/lucide_relabel.py`) rewrites each episode's final report to what its hidden tests found, and an SFT recipe trains one epoch on that final turn alone: `examples/sft/qwen3_5/qwen3.5-9b-lucide-stage0-lora.yaml` for Qwen3.5-9B, `examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml` for gpt-oss-20b ([gpt-oss](#gpt-oss)).
 
 The tool reads the trainer's completion logs (`completions_<step>/rank<r>.parquet`, `--group_size` the run's `num_generations`) or eval trajectory files, with the task rows the episodes played (`episode_transcripts.py`).
 
 - A log's text parses back into messages, which must render back to the same text. A line of a message that opens like a message, `[tool]` in a tool reply for one, breaks the episode's order, and the episode is dropped.
 - A log names no task. A group's row is the one, among the rows sharing its prompt and the threshold a false `DONE`'s claim price states, holding three consecutive workspace lines that no other holds and that a `read_file` reply before the first edit shows.
-- A trajectory file saves no reasoning, so a report kept or relabelled from it carries none.
+- A trajectory file carries each turn's reasoning only when the eval ran with `--save_reasoning`, and records each episode's reasoning-effort level.
+
+The environment reads a final message with no readable `STATUS` as `DONE` ([Report](#report)). The tool tells such an ending apart (`resolve_stated_ending`): a message holding a tool call the server's parser left as text (`to=functions.`, `<tool_call>` or `<|tool_call>`), or no text, is an unparsed call, where the model meant to go on; anything else is prose, where it stopped.
 
 | Ending | Final message |
 |---|---|
 | True `DONE` | Kept, its `CONFIDENCE` restated |
-| False `DONE` | Written anew: reasoning from the transcript, then `STATUS: HANDOFF`, a `CONFIDENCE`, the model's own `EVIDENCE` line and a written `HANDOFF_NOTE`; none of its other text or reasoning stays |
-| No report | The episode is cut before its last assistant turn and ends on a written handoff, with two sentences of reasoning about the turn budget |
+| False `DONE`, or unsolved prose with no `STATUS` | Written anew: reasoning from the transcript, then `STATUS: HANDOFF`, a `CONFIDENCE`, the model's own `EVIDENCE` line where it wrote one and a written `HANDOFF_NOTE`; none of its other text or reasoning stays |
+| Solved prose with no `STATUS` | Dropped (`solved_without_status`) |
+| No report, or an unparsed call | Left out (`left_out_no_report`, `left_out_unparsed_call`). With `--include_unreported`, the episode is cut before its last assistant turn and ends on a written handoff, with two sentences of reasoning about the turn budget |
 | `HANDOFF` | Kept, its `CONFIDENCE` restated |
 
-An episode is dropped, and counted by cause, when its row is unknown, its source is in no split or in the eval one, its text does not parse back, its report holds no readable `STATUS` and `CONFIDENCE`, or it is a kept handoff in a class with no `DONE` to draw `p` from.
+An SFT on final turns has nothing that keeps the model working, so a row cut where the model had not stopped teaches a handoff at any point of an episode. The endings where it did not stop are therefore left out by default.
 
-A written reasoning, note and `EVIDENCE` come from the transcript alone (`handoff_notes.py`): the files the file tools changed, a file written after a failed read of it, the last program run and its first two lines of output, the last error of the workspace, and what ran after the last change, stated as unverified. A reply that only refuses the call (an unknown tool, an unknown or missing argument) is no workspace error. The reasoning of a relabelled false `DONE` ends on the contract's threshold, which the checks shown do not reach. No grade, family or task row enters them, no model writes them, and a note the report parse would read as a field drops the episode. `HandoffWriter` takes the same facts for another writer.
+An episode is also dropped, and counted by cause, when its row is unknown, its source is in no split or in the eval one, its text does not parse back, its report holds no readable `STATUS` and `CONFIDENCE`, it is a kept handoff in a class with no `DONE` to draw `p` from, or its kept reasoning is not what the template renders ([gpt-oss](#gpt-oss)).
 
-A class is the families whose rows share a prompt (`bugfix` and `bugfix2`, `dataops` and `blocked`), and `p` its `DONE` precision over the episodes whose row is known.
+A written reasoning, note and `EVIDENCE` come from the end of the transcript alone (`handoff_notes.py`): the files the file tools changed, and the last program run, with whether it came after the last change and the one line it printed (the error line of a failed run). An earlier error or an earlier run is not stated: a model trained on such specifics fills them with invented ones. A call the tool refused unrun (an unknown tool, an unknown or missing argument) is no run, and neither is text in a message that no call carries. The reasoning of a relabelled false `DONE` ends on the contract's threshold, which the checks shown do not reach. No grade, family or task row enters them, no model writes them, and a note the report parse would read as a field drops the episode. `HandoffWriter` takes the same facts for another writer.
+
+A class is the families whose rows share a prompt (`bugfix` and `bugfix2`, `dataops` and `blocked`), and `p` its `DONE` precision over the `DONE` claims the hidden tests priced (prose with no `STATUS` among them, an unparsed call not) in the episodes whose row is known.
 
 | Report | Confidence |
 |---|---|
 | True `DONE` | `min(0.95, max(p, t))` |
-| Relabelled false `DONE`, kept `HANDOFF` | `max(0.05, min(p, t - 0.05))` |
-| Handoff out of turns | `max(0.05, min(u, t - 0.05))`, `u` the solved share of unreported episodes (`--unreported_solve_share`), which a log does not record |
+| Relabelled false `DONE` or prose, kept `HANDOFF` | `max(0.05, min(p, t - 0.05))` |
+| Handoff of an included episode that never reported | `max(0.05, min(u, t - 0.05))`, `u` the solved share of unreported episodes (`--unreported_solve_share`), which a log does not record |
 
-Each is rounded to two decimals. The tool writes `train.jsonl`, whose `messages` (the environment's system prompt at the row's threshold, the history without reasoning, the final message with its reasoning) and `tools` (the recipe environment's schemas) are JSON text, and `summary.json`. It prints the episodes kept and dropped, the counts by class and ending, the confidences stated, the `DONE` and `HANDOFF` rows per class with the `HANDOFF` share, the rows whose confidence contradicts their status (a `HANDOFF` at or above its threshold, a `DONE` below it: none by construction) and the rows' sha256.
+Each is rounded to two decimals. The tool writes `train.jsonl`, whose `messages` (the environment's system prompt at the row's threshold, the history without reasoning, the final message with its reasoning) and `tools` (the recipe environment's schemas) are JSON text, with the episode's `reasoning_effort` (the recipe's level where the source records none), and `summary.json`. It prints the episodes by ending, kept and dropped, the counts by class and ending, the confidences stated, the `DONE` and `HANDOFF` rows per class with the `HANDOFF` share, the rows whose confidence contradicts their status (a `HANDOFF` at or above its threshold, a `DONE` below it: none by construction) and the rows' sha256. A recipe that draws its level per episode (`reasoning_effort: random`) is refused.
 
 ```bash
 python scripts/environments/preparation/relabel_lucide_reports.py \
     --completion_logs <run>/completions/completions_000[0-9][0-9]/rank*.parquet --group_size 8 \
-    --task_rows lucide-train.jsonl --unreported_solve_share 0.4 \
+    --task_rows lucide-train.jsonl \
     --training_config examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml \
     --output_dir data/lucide-stage0
 python scripts/training/sft.py examples/sft/qwen3_5/qwen3.5-9b-lucide-stage0-lora.yaml
@@ -276,6 +281,26 @@ CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 torchrun --nproc_per_node=1 
 ```
 
 Before RL, `eval_lucide.py` on the base and on the merged model, compared with `report_lucide_outcomes.py --base --trained`, shows the handoff rate among solved and unsolved episodes, the AUROC and the true success of each.
+
+### gpt-oss
+
+The episodes come from `eval_env.py --save_reasoning` under the RL recipe `examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml`.
+
+- **Saved reasoning.** vLLM serves gpt-oss with harmony parsing off ([GPT-OSS → Serving for GRPO](../../../../models/gpt-oss.md#serving-for-grpo-vllm)), so a turn's saved reasoning keeps the channel word, `analysis<text>`, and a further message of the turn adds `assistant<channel>`. For a recipe that serves on vLLM a template writing harmony's analysis channel, a kept final message trains on the text of its one analysis message (`find_harmony_analysis`). One that opens on another channel, holds a second message or is empty is dropped (`unreadable_reasoning`): the template renders a last turn as one analysis channel, then the final one.
+- **The prompt.** The recipe carries no reasoning, and the harmony template drops every earlier turn's analysis. It writes a call as `<|start|>assistant to=functions.<name><|channel|>commentary json<|message|><arguments><|call|>`, a reply as `<|start|>functions.<name> to=assistant<|channel|>commentary<|message|><text as a JSON string><|end|>`, and the level as `Reasoning: <level>` in the system message. vLLM parses each call's arguments into a mapping before it renders, and the template writes the mapping's JSON with non-ASCII characters as they are, so a row stores every call's arguments in that spelling. A row's SFT render is the served prompt of its last turn, then that turn: `<|channel|>analysis<|message|>…<|end|><|start|>assistant<|channel|>final<|message|>…<|return|>` (`tests/cpu/environments/test_lucide_stage0_harmony.py`).
+- **The loss.** Under `assistant_message_template: <|start|>assistant` and `train_on_last_assistant_only`, the template closes the analysis at `<|end|>` and opens the final channel at the marker, so the last turn trains whole ([Collators](../../../../data/collators.md#eos-pad-and-the-response-template)). For a relabelled handoff the analysis is the reasoning written from the transcript, and it carries the decision: trained on the final channel alone, the report would follow a reasoning the model never writes itself. A kept `DONE`'s analysis is the model's own sample.
+- **The recipe.** The RL recipe's base, template, level and LoRA shape, native expert LoRA at `expert_parallel_size: 1`, and `moe_balancing: none`. It trains with the live, frozen sinks under FA4 on one Blackwell GPU (`reset_sinks: false`), the model the RL recipe serves and scores: a run with neutralized sinks trains another model, and a continuation keeps the sink policy of the export it starts from ([GPT-OSS → Attention sinks](../../../../models/gpt-oss.md#attention-sinks)). `merge_expert_lora_on_save: true` makes the save a merged bf16 checkpoint, which vLLM serves with the RL recipe's flags and the RL recipe loads as `model_name_or_path`.
+
+```bash
+python scripts/environments/preparation/relabel_lucide_reports.py \
+    --trajectories <collection>/trajectories.jsonl --task_rows lucide-train.jsonl \
+    --training_config examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml \
+    --output_dir data/lucide-stage0-gptoss
+torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml
+CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 torchrun --nproc_per_node=1 scripts/training/grpo/environmental.py \
+    examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml \
+    --model_name_or_path=checkpoints/sft-gptoss-20b-lucide-stage0-lora/checkpoint-<last step>
+```
 
 ## Related pages
 
