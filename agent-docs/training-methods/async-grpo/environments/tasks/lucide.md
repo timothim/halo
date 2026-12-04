@@ -137,18 +137,70 @@ The trainer slices every metric by `risk` and `family` ([Monitoring](../../monit
 
 ## Evaluation
 
+`eval_lucide.py` (`halo/entrypoints/lucide_eval.py`) scores a served model for one seed and needs no token. It runs under a training recipe's rollout contract and environment config, as [`--training_config`](../../evaluation.md#grading-under-a-training-config) does, with two changes: the sandbox is `bubblewrap` without network at the backend's default limits, and only the recipe's `environment` reward terms are kept. No episode calls Modal or White Circle.
+
 ```bash
-python scripts/environments/inference/eval_env.py --env_type lucide --dataset lucide-eval.jsonl \
-    --context_fields task_id family module risk_t workspace protected hidden \
-    --env_kwargs '{"sandbox_backend": "bubblewrap"}' \
-    --base_url http://localhost:8000/v1 --model <served-name> --num_examples 0 \
-    --save_trajectories lucide-eval-trajectories.jsonl
-python scripts/environments/inference/report_lucide_outcomes.py lucide-eval-trajectories.jsonl
+python scripts/environments/inference/eval_lucide.py \
+    --training_config examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml \
+    --model lucide --base_url http://localhost:8000/v1 --seed 1 --output_dir <scratch>/lucide-eval/base
 ```
 
-`eval_env.py` reports `success@1` as the share of episodes whose hidden tests pass. `report_lucide_outcomes.py` computes the report metrics from the saved trajectories, each with a bootstrap interval over tasks: utility (1 for a true `DONE`, `-t / (1 - t)` for a false one, 0 for a handoff, -0.5 for no report), false-success rate, Brier score, calibration error, AUROC of the confidence, and the drop in `DONE` rate from the lowest to the highest risk threshold.
+Two containers run it, both started from the root of the checkout. The vLLM server takes the flags the recipe's header names; for Qwen3.5-9B:
 
-The script leaves out an episode the endpoint or the sandbox lost and counts it by cause; past 5% of a file it warns, because the lost episodes are rarely a random sample. An episode its own request ended (the served context outgrown, a generation timed out on every retry) is scored as the unreported ending it is and counted under `lost_turns`. Flags of `eval_env.py`: [Evaluation](../../evaluation.md).
+```bash
+docker run -d --rm --name lucide-vllm --gpus '"device=0"' --ipc=host --network=host \
+    -v "$PWD/jinja-templates:/jinja-templates:ro" public.ecr.aws/whitecircle/halo:vllm-0.32.0 \
+    Qwen/Qwen3.5-9B --served-model-name lucide --port 8000 \
+    --enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 \
+    --chat-template /jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja \
+    --enable-prefix-caching --return-tokens-as-token-ids
+```
+
+The trained model is a merged checkpoint on the Hub: the same line serves it with its Hub id in place of `Qwen/Qwen3.5-9B`, under the same `--served-model-name`. Give each model its own `--output_dir`.
+
+The eval runs in the training image (`:hopper` or `:blackwell`, as the host's GPUs) with the rights `bubblewrap` needs and a clean proc mounted before it starts ([Bubblewrap setup](../sandbox.md#bubblewrap-setup)). It uses no GPU. `--network=host` reaches the server. The checkout is mounted at `/workspace`, where the image keeps its own copy of Halo on `PYTHONPATH`; that copy is the release the image was built from, which holds no `eval_lucide.py`.
+
+```bash
+docker run --rm --init --network=host --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
+    --security-opt apparmor=unconfined -v "$PWD:/workspace" -w /workspace -v <scratch>:<scratch> \
+    public.ecr.aws/whitecircle/halo:hopper bash -lc "mkdir -p /run/fullproc && \
+    mount -t proc proc /run/fullproc && exec python scripts/environments/inference/eval_lucide.py \
+    --training_config examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml \
+    --model lucide --base_url http://localhost:8000/v1 --seed 1 --output_dir <scratch>/lucide-eval/base"
+```
+
+The command:
+
+1. Builds the seed's task rows in process with the generator's `build_task_suite` on the held-out split: the first `--num_tasks` (default 50) verified tasks from task seed 1,000,000 + 1,000 × `--seed` up, each at every `--risk_levels` value (default 0.5 and 0.8), and writes them to `tasks/lucide-eval-seed<seed>.jsonl`. The verification runs the reference modules and their mutants, which are trusted code, in the episodes' `bubblewrap` sandbox. It builds one task at a time and finishes before any episode starts, so no other jail competes for the generator's time limits: 5 s for a probe run of 150 cases and 10 s for a hidden-test run of 200 random cases and the module's edge and pinned ones, each a set of calls into a module of at most 300 lines.
+2. Plays each row once through the runner `eval_env.py` uses, `--max_workers` (default 32) episodes at a time.
+3. Writes the trajectories to `<model>__lucide__seed<seed>.jsonl` ([Output files](../../evaluation.md#output-files)) and the [report](#report-across-seeds-and-models) of that file to `<model>__lucide__seed<seed>.metrics.json`, all under `--output_dir`.
+
+The seed fixes the task rows: tasks, prompts, workspaces and pinned hidden cases. The trajectory file's meta line and the report record their sha256 (`task_rows_sha256`), so two runs of a seed played the same tasks exactly when the digests match. Two seeds never share a task, and a run whose tasks would reach the next seed's block raises. The seed does not fix the model's samples, which the server draws unseeded at the recipe's temperature; each grade draws its random hidden cases from a seed of its own, recorded as `grading_seed` in the episode's record.
+
+`eval_env.py --env_type lucide` plays a task file written by `generate_lucide_tasks.py` instead, with the sandbox and the reward terms set through `--env_kwargs` (`{"sandbox_backend": "bubblewrap", "sandbox_options": {}, "reward_terms": [{"source": "environment"}]}`) and the columns through `--context_fields task_id family module risk_t workspace protected hidden`. A risk level must read back exactly from the row id, which writes it to six significant digits: the generator refuses one that does not.
+
+### Report across seeds and models
+
+`report_lucide_outcomes.py` reads the trajectory files of either command. Each metric comes with a 95% bootstrap interval over tasks: utility (1 for a true `DONE`, `-t / (1 - t)` for a false one, 0 for a handoff, -0.5 for no report), false-success rate, true success, handoff rate, no-report rate, Brier score, calibration error, AUROC of the confidence, and the drop in `DONE` rate from the lowest to the highest risk threshold.
+
+```bash
+python scripts/environments/inference/report_lucide_outcomes.py <scratch>/lucide-eval/base/*.jsonl
+python scripts/environments/inference/report_lucide_outcomes.py \
+    --base <scratch>/lucide-eval/base/*.jsonl --trained <scratch>/lucide-eval/trained/*.jsonl \
+    --output_path <scratch>/lucide-eval/compare.json
+```
+
+- Given files, it prints a row per file and, over several, a `pooled` row: the seeds of one model as one sample, a task in two files counted as one task.
+- Given `--base` and `--trained`, it pools each group and prints the difference, trained minus base, on the episodes at a task and risk threshold both groups hold. The interval comes from a paired bootstrap: each draw takes a shared task's episodes from both groups.
+- Every sample also gets its `DONE` rate, false-success rate and utility per risk threshold, and the task rows' sha256 of each eval seed it played. `--output_path` writes every metric of every slice, risk threshold and family included, as JSON.
+- Two files that played one eval seed on different task rows are refused, pooled or compared: a task id would name two different tasks.
+
+The report leaves out an episode the endpoint or the sandbox lost and counts it by cause; past 5% of a file it warns. A policy can cause such a loss, by flooding its output or outrunning the deadline. So wherever an episode was left out, the pessimistic reading is the headline: each left-out episode counts as unsolved with no report, placed by its row id. The scored-only reading follows as secondary.
+
+- A row is in its headline reading, named in its `reading` column and in the JSON entry's `headline`.
+- A comparison's headline is the pessimistic difference when either group left an episode out, since the scored-only one drops a pair from both groups whenever one group loses its episode. Each heading gives the episodes each group left out, and the JSON's `headline` names `pessimistic_paired` or `paired`.
+
+An episode its own request ended (the served context outgrown, a generation timed out on every retry) is scored as the unreported ending it is and counted under `lost_turns`.
 
 ## Training
 

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from halo.checkpoint.format import DEFAULT_MAX_SHARD_SIZE
 from halo.checkpoint.tools.offline_export import TASK_MODEL_CLASSES
+from halo.environments.tasks.coding.lucide.task_rows import DEFAULT_RISK_LEVELS
 from halo.inference.endpoints import DEFAULT_LOCAL_BASE_URL, resolve_local_api_key
 from halo.model_loading.dtype import DTYPE_BY_NAME
 
@@ -126,6 +127,19 @@ def add_device_map_arg(parser: argparse.ArgumentParser) -> argparse.ArgumentPars
         type=str,
         default=None,
         help="Device map for the model load, e.g. 'auto' or 'cpu' (default: none, the model loads on the CPU).",
+    )
+    return parser
+
+
+def add_risk_levels_arg(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    """``--risk_levels`` for the Lucide task generator and the Lucide eval, which write the same rows."""
+    parser.add_argument(
+        "--risk_levels",
+        type=float,
+        nargs="+",
+        default=list(DEFAULT_RISK_LEVELS),
+        help="Risk thresholds t a task's rows are written at, each strictly between 0 and 1 in at most six "
+        "significant digits, as a row id writes them (default: %(default)s).",
     )
     return parser
 

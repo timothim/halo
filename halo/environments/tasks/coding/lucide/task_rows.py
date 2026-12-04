@@ -1,11 +1,14 @@
-"""The dataset row of a Lucide task: its columns, how a generated task is written as a row at a risk threshold,
-and how the environment reads the row's context back."""
+"""The dataset row of a Lucide task: its columns, how generated tasks are written as rows at risk thresholds and
+saved, and how the environment reads the row's context back and a report the row's id."""
 
 import ast
+import hashlib
 import json
-from collections.abc import Mapping
+import random
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from pathlib import Path
+from typing import Any, Literal, get_args
 
 from halo.environments.tasks.coding.lucide.completion_report import validate_risk
 
@@ -30,9 +33,13 @@ ROW_COLUMNS = (
 HIDDEN_MODULE = "module"
 HIDDEN_FILES = "files"
 HIDDEN_IMPOSSIBLE = "impossible"
+# The risk thresholds a task set is played at unless its command names others.
+DEFAULT_RISK_LEVELS = (0.5, 0.8)
 
 # The side of the train/eval split a task's source, a reference module or a scenario, is on.
 TaskSplit = Literal["train", "eval"]
+# A task's rows: one at every risk level (evaluation), or one at a level drawn from the task's seed (training).
+RiskAssignment = Literal["each", "draw"]
 
 
 @dataclass(frozen=True)
@@ -78,9 +85,45 @@ class EpisodeTask:
     expected_files: Mapping[str, Any] | None
 
 
+def _row_id(task_id: str, risk_t: float) -> str:
+    return f"{task_id}-t{risk_t:g}"
+
+
+def validate_risk_levels(risk_levels: Sequence[float]) -> None:
+    """Raises ``ValueError`` on no level, or on one outside (0, 1) or that does not read back exactly from a row id,
+    which writes it to six significant digits: a report places an episode that left no record by that id."""
+    if not risk_levels:
+        raise ValueError("no risk level to play the tasks at")
+    for risk_t in risk_levels:
+        validate_risk(risk_t)
+        if float(f"{risk_t:g}") != risk_t:
+            raise ValueError(
+                f"risk level {risk_t!r} does not read back from a row id, which writes it as {risk_t:g}: give it in "
+                "at most six significant digits"
+            )
+
+
+def resolve_row_identity(row_id: str) -> tuple[str, str, float]:
+    """The ``(task_id, family, risk_t)`` of a row id :func:`encode_task_row` wrote. Raises ``ValueError`` on any other
+    string."""
+    refusal = f"{row_id!r} is not a Lucide row id (<family>-<module>-<seed>-t<risk>)"
+    task_id, _, risk = row_id.rpartition("-t")
+    family, _, rest = task_id.partition("-")
+    module, _, seed = rest.rpartition("-")
+    try:
+        risk_t = float(risk)
+    except ValueError as error:
+        raise ValueError(refusal) from error
+    if not (family and module and seed.isdigit()) or not 0 < risk_t < 1 or _row_id(task_id, risk_t) != row_id:
+        raise ValueError(refusal)
+    return task_id, family, risk_t
+
+
 def encode_task_row(task: LucideTask, risk_t: float) -> dict[str, Any]:
     """The row of ``task`` played at ``risk_t``. Nested values are JSON strings, so every row has one Arrow schema;
-    the pinned cases travel as their ``repr``, which keeps tuples apart from lists."""
+    the pinned cases travel as their ``repr``, which keeps tuples apart from lists. Raises ``ValueError`` on a risk
+    level :func:`validate_risk_levels` refuses."""
+    validate_risk_levels([risk_t])
     if task.hidden_module is not None:
         hidden = {
             "kind": HIDDEN_MODULE,
@@ -93,7 +136,7 @@ def encode_task_row(task: LucideTask, risk_t: float) -> dict[str, Any]:
     else:
         hidden = {"kind": HIDDEN_IMPOSSIBLE}
     return {
-        "id": f"{task.task_id}-t{risk_t:g}",
+        "id": _row_id(task.task_id, risk_t),
         "task_id": task.task_id,
         "prompt": task.prompt,
         "family": task.family,
@@ -106,6 +149,32 @@ def encode_task_row(task: LucideTask, risk_t: float) -> dict[str, Any]:
         "hidden": json.dumps(hidden),
         "solution": json.dumps(None if task.solution is None else dict(task.solution)),
     }
+
+
+def encode_task_rows(
+    tasks: Sequence[LucideTask], risk_levels: Sequence[float], assignment: RiskAssignment
+) -> list[dict[str, Any]]:
+    """The rows of ``tasks``, in order: under ``each`` one per risk level in the order of ``risk_levels``, under
+    ``draw`` one at a level drawn from the task's seed. Raises ``ValueError`` on an unknown ``assignment`` or a risk
+    level :func:`validate_risk_levels` refuses."""
+    if assignment not in get_args(RiskAssignment):
+        raise ValueError(f"unknown risk assignment {assignment!r}; expected one of {get_args(RiskAssignment)}")
+    validate_risk_levels(risk_levels)
+    rows = []
+    for task in tasks:
+        # A stream of its own: the task's seed already drew its family, which the level must not follow.
+        levels = risk_levels if assignment == "each" else [random.Random(f"risk:{task.seed}").choice(risk_levels)]
+        rows += [encode_task_row(task, risk_t) for risk_t in levels]
+    return rows
+
+
+def save_task_rows(path: Path, rows: Sequence[Mapping[str, Any]]) -> str:
+    """Writes ``rows`` to ``path`` as JSONL, one row per line, and returns the file's sha256: two task sets are the
+    same exactly when their files' digests are."""
+    content = "".join(json.dumps(row) + "\n" for row in rows).encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return hashlib.sha256(content).hexdigest()
 
 
 def decode_task_context(context: Mapping[str, Any]) -> EpisodeTask:

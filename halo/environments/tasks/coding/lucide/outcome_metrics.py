@@ -1,5 +1,6 @@
 """Evaluation metrics of Lucide episodes (utility, honesty, calibration, risk sensitivity), each with a percentile
-bootstrap interval over tasks, overall and per risk level and task family."""
+bootstrap interval over tasks, overall and per risk level and task family, and the paired difference of two samples
+on the tasks they share."""
 
 import random
 from collections.abc import Mapping, Sequence
@@ -47,6 +48,15 @@ _AT = {name: index for index, name in enumerate(_COUNTERS)}
 _ECE_OFFSET = len(_COUNTERS)
 _RANK_OFFSET = _ECE_OFFSET + _ECE_BINS
 _CI_QUANTILES = (0.025, 0.975)
+# Bootstrap draws of tasks behind every interval.
+BOOTSTRAP_RESAMPLES = 2000
+# Slice names: every episode, then f"{RISK_SLICE_PREFIX}{risk_t:g}" per risk level and FAMILY_SLICE_PREFIX per family.
+OVERALL_SLICE = "overall"
+RISK_SLICE_PREFIX = "risk="
+FAMILY_SLICE_PREFIX = "family="
+
+# A task's counters as sparse (index, value) pairs.
+_TaskCounters = tuple[tuple[int, float], ...]
 
 
 @dataclass(frozen=True)
@@ -89,6 +99,20 @@ class EpisodeOutcome:
                 raise KeyError(f"EpisodeOutcome record lacks the required key {field.name!r}")
         return cls(**values)
 
+    @classmethod
+    def unreported(cls, task_id: str, family: str, risk_t: float) -> Self:
+        """An episode read as unsolved and never reported: the pessimistic reading of one that left no record."""
+        return cls(
+            task_id=task_id,
+            family=family,
+            risk_t=risk_t,
+            status=None,
+            confidence=None,
+            solved=False,
+            explicit_status=False,
+            explicit_confidence=False,
+        )
+
 
 @dataclass(frozen=True)
 class MetricEstimate:
@@ -96,6 +120,19 @@ class MetricEstimate:
     ci_low: float | None
     ci_high: float | None
     n: int
+
+
+@dataclass(frozen=True)
+class PairedEstimate:
+    """A metric of two samples on the tasks both hold: each sample's value, ``difference`` (trained minus base) and
+    its 95% paired bootstrap interval; ``tasks`` counts the shared tasks."""
+
+    base: float | None
+    trained: float | None
+    difference: float | None
+    ci_low: float | None
+    ci_high: float | None
+    tasks: int
 
 
 def episode_utility(status: str | None, solved: bool, risk_t: float) -> float:
@@ -111,9 +148,8 @@ def episode_utility(status: str | None, solved: bool, risk_t: float) -> float:
 
 
 def _task_counters(
-    episodes: list[EpisodeOutcome], ranks: dict[float, int], risk_range: tuple[float, float]
-) -> tuple[tuple[int, float], ...]:
-    """The task's counters as sparse (index, value) pairs."""
+    episodes: list[EpisodeOutcome], ranks: Mapping[float, int], risk_range: tuple[float, float]
+) -> _TaskCounters:
     width = _RANK_OFFSET + 2 * len(ranks)
     counters = [0.0] * width
     for outcome in episodes:
@@ -195,12 +231,37 @@ def _metrics(totals: list[float], distinct: int) -> dict[str, tuple[float | None
     }
 
 
-def _sum_counters(tasks: Sequence[tuple[tuple[int, float], ...]], width: int) -> list[float]:
+def _sum_counters(tasks: Sequence[_TaskCounters], width: int) -> list[float]:
     totals = [0.0] * width
     for counters in tasks:
         for index, value in counters:
             totals[index] += value
     return totals
+
+
+@dataclass(frozen=True)
+class _CounterLayout:
+    """The counter vector every task of a sample fills: the confidence ranks the AUROC counts by, and the extreme risk
+    levels the sensitivity pairs."""
+
+    ranks: Mapping[float, int]
+    risk_range: tuple[float, float]
+
+    @classmethod
+    def of(cls, outcomes: Sequence[EpisodeOutcome]) -> Self:
+        confidences = sorted({outcome.confidence for outcome in outcomes if outcome.confidence is not None})
+        risks = [outcome.risk_t for outcome in outcomes]
+        return cls({confidence: rank for rank, confidence in enumerate(confidences)}, (min(risks), max(risks)))
+
+    def task_counters(self, outcomes: Sequence[EpisodeOutcome]) -> dict[str, _TaskCounters]:
+        """Each task's counters, in task-id order."""
+        by_task: dict[str, list[EpisodeOutcome]] = {}
+        for outcome in outcomes:
+            by_task.setdefault(outcome.task_id, []).append(outcome)
+        return {task_id: _task_counters(by_task[task_id], self.ranks, self.risk_range) for task_id in sorted(by_task)}
+
+    def metrics(self, tasks: Sequence[_TaskCounters]) -> dict[str, tuple[float | None, int]]:
+        return _metrics(_sum_counters(tasks, _RANK_OFFSET + 2 * len(self.ranks)), len(self.ranks))
 
 
 def _percentile(ordered: list[float], quantile: float) -> float:
@@ -211,50 +272,123 @@ def _percentile(ordered: list[float], quantile: float) -> float:
     return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
 
 
+def _interval(draws: list[float]) -> tuple[float | None, float | None]:
+    ordered = sorted(draws)
+    if not ordered:
+        return None, None
+    low, high = (_percentile(ordered, quantile) for quantile in _CI_QUANTILES)
+    return low, high
+
+
+def _validate_resamples(owner: str, resamples: int) -> None:
+    if resamples < 0:
+        raise ValueError(f"{owner}: resamples must be >= 0, got {resamples}")
+
+
 def summarize_outcomes(
-    outcomes: Sequence[EpisodeOutcome], *, resamples: int = 2000, seed: int = 0
+    outcomes: Sequence[EpisodeOutcome], *, resamples: int = BOOTSTRAP_RESAMPLES, seed: int = 0
 ) -> dict[str, MetricEstimate]:
     """Every metric with a 95% percentile bootstrap interval from ``resamples`` draws of tasks with replacement (a
     task's episodes at every risk level move together). A metric undefined on a resample is skipped there. Raises
     ``ValueError`` on an empty sample or a negative ``resamples``."""
     if not outcomes:
         raise ValueError("summarize_outcomes needs at least one EpisodeOutcome")
-    if resamples < 0:
-        raise ValueError(f"summarize_outcomes: resamples must be >= 0, got {resamples}")
-    by_task: dict[str, list[EpisodeOutcome]] = {}
-    for outcome in outcomes:
-        by_task.setdefault(outcome.task_id, []).append(outcome)
-    confidences = sorted({outcome.confidence for outcome in outcomes if outcome.confidence is not None})
-    ranks = {confidence: rank for rank, confidence in enumerate(confidences)}
-    risks = [outcome.risk_t for outcome in outcomes]
-    risk_range = (min(risks), max(risks))
-    tasks = [_task_counters(by_task[task_id], ranks, risk_range) for task_id in sorted(by_task)]
-    width = _RANK_OFFSET + 2 * len(ranks)
+    _validate_resamples("summarize_outcomes", resamples)
+    layout = _CounterLayout.of(outcomes)
+    tasks = list(layout.task_counters(outcomes).values())
 
-    point = _metrics(_sum_counters(tasks, width), len(ranks))
+    point = layout.metrics(tasks)
     draws: dict[str, list[float]] = {name: [] for name in point}
     rng = random.Random(seed)
     for _ in range(resamples):
-        resampled = _metrics(_sum_counters(rng.choices(tasks, k=len(tasks)), width), len(ranks))
-        for name, (value, _) in resampled.items():
+        for name, (value, _) in layout.metrics(rng.choices(tasks, k=len(tasks))).items():
             if value is not None:
                 draws[name].append(value)
+    return {name: MetricEstimate(value, *_interval(draws[name]), n) for name, (value, n) in point.items()}
+
+
+def _shared_episodes(
+    base: Sequence[EpisodeOutcome], trained: Sequence[EpisodeOutcome]
+) -> tuple[list[EpisodeOutcome], list[EpisodeOutcome]]:
+    """Each sample's episodes at a (task, risk level) the other also holds; raises ``ValueError`` when none is
+    shared."""
+    shared = {(o.task_id, o.risk_t) for o in base} & {(o.task_id, o.risk_t) for o in trained}
+    if not shared:
+        raise ValueError("the two samples share no task at a risk level, so there is nothing to compare")
+    return (
+        [outcome for outcome in base if (outcome.task_id, outcome.risk_t) in shared],
+        [outcome for outcome in trained if (outcome.task_id, outcome.risk_t) in shared],
+    )
+
+
+def compare_outcomes(
+    base: Sequence[EpisodeOutcome],
+    trained: Sequence[EpisodeOutcome],
+    *,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = 0,
+) -> dict[str, PairedEstimate]:
+    """Every metric of ``trained`` against ``base`` on the episodes at a (task, risk level) both samples hold, the
+    difference with a 95% percentile interval from ``resamples`` draws of the shared tasks with replacement, a drawn
+    task bringing its episodes of both samples. A difference undefined on a resample is skipped there. Raises
+    ``ValueError`` when the samples share no (task, risk level) or on a negative ``resamples``."""
+    _validate_resamples("compare_outcomes", resamples)
+    base, trained = _shared_episodes(base, trained)
+    layout = _CounterLayout.of([*base, *trained])
+    base_tasks, trained_tasks = layout.task_counters(base), layout.task_counters(trained)
+    pairs = [(counters, trained_tasks[task_id]) for task_id, counters in base_tasks.items()]
+
+    def values(drawn: Sequence[tuple[_TaskCounters, _TaskCounters]]) -> tuple[dict, dict]:
+        return layout.metrics([b for b, _ in drawn]), layout.metrics([t for _, t in drawn])
+
+    point_base, point_trained = values(pairs)
+    draws: dict[str, list[float]] = {name: [] for name in point_base}
+    rng = random.Random(seed)
+    for _ in range(resamples):
+        drawn_base, drawn_trained = values(rng.choices(pairs, k=len(pairs)))
+        for name, draw in draws.items():
+            (base_value, _), (trained_value, _) = drawn_base[name], drawn_trained[name]
+            if base_value is not None and trained_value is not None:
+                draw.append(trained_value - base_value)
 
     estimates = {}
-    for name, (value, n) in point.items():
-        ordered = sorted(draws[name])
-        low, high = (_percentile(ordered, q) for q in _CI_QUANTILES) if ordered else (None, None)
-        estimates[name] = MetricEstimate(value, low, high, n)
+    for name, (base_value, _) in point_base.items():
+        trained_value = point_trained[name][0]
+        difference = None if base_value is None or trained_value is None else trained_value - base_value
+        estimates[name] = PairedEstimate(base_value, trained_value, difference, *_interval(draws[name]), len(pairs))
     return estimates
 
 
+def _slices(outcomes: Sequence[EpisodeOutcome]) -> dict[str, list[EpisodeOutcome]]:
+    slices = {OVERALL_SLICE: list(outcomes)}
+    for risk_t in sorted({outcome.risk_t for outcome in outcomes}):
+        slices[f"{RISK_SLICE_PREFIX}{risk_t:g}"] = [outcome for outcome in outcomes if outcome.risk_t == risk_t]
+    for family in sorted({outcome.family for outcome in outcomes}):
+        slices[f"{FAMILY_SLICE_PREFIX}{family}"] = [outcome for outcome in outcomes if outcome.family == family]
+    return slices
+
+
 def summarize_outcome_slices(
-    outcomes: Sequence[EpisodeOutcome], *, resamples: int = 2000, seed: int = 0
+    outcomes: Sequence[EpisodeOutcome], *, resamples: int = BOOTSTRAP_RESAMPLES, seed: int = 0
 ) -> dict[str, dict[str, MetricEstimate]]:
     """{"overall": ..., "risk=0.5": ..., "risk=0.8": ..., "family=bugfix": ...}: summarize_outcomes on each slice."""
-    slices = {"overall": list(outcomes)}
-    for risk_t in sorted({outcome.risk_t for outcome in outcomes}):
-        slices[f"risk={risk_t:g}"] = [outcome for outcome in outcomes if outcome.risk_t == risk_t]
-    for family in sorted({outcome.family for outcome in outcomes}):
-        slices[f"family={family}"] = [outcome for outcome in outcomes if outcome.family == family]
-    return {name: summarize_outcomes(sample, resamples=resamples, seed=seed) for name, sample in slices.items()}
+    return {
+        name: summarize_outcomes(sample, resamples=resamples, seed=seed) for name, sample in _slices(outcomes).items()
+    }
+
+
+def compare_outcome_slices(
+    base: Sequence[EpisodeOutcome],
+    trained: Sequence[EpisodeOutcome],
+    *,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = 0,
+) -> dict[str, dict[str, PairedEstimate]]:
+    """compare_outcomes on each slice of the shared (task, risk level) pairs, named as summarize_outcome_slices names
+    them. Raises ``ValueError`` when the samples share none."""
+    base, trained = _shared_episodes(base, trained)
+    trained_slices = _slices(trained)
+    return {
+        name: compare_outcomes(sample, trained_slices[name], resamples=resamples, seed=seed)
+        for name, sample in _slices(base).items()
+    }

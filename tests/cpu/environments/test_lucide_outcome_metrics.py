@@ -1,6 +1,7 @@
 #!/usr/bin/env python
-"""Lucide's evaluation metrics against hand-computed values, their undefined cases, the task-clustered bootstrap, and
-``report_lucide_outcomes.py`` end to end on a trajectory file."""
+"""Lucide's evaluation metrics against hand-computed values, their undefined cases, the task-clustered bootstrap, the
+paired comparison of two samples, and ``report_lucide_outcomes.py`` end to end on trajectory files: per file, pooled,
+compared, and under the pessimistic reading."""
 
 import dataclasses
 import json
@@ -13,6 +14,8 @@ from halo.environments.tasks.coding.lucide.completion_report import NO_REPORT_CO
 from halo.environments.tasks.coding.lucide.outcome_metrics import (
     NO_REPORT_UTILITY,
     EpisodeOutcome,
+    compare_outcome_slices,
+    compare_outcomes,
     episode_utility,
     summarize_outcome_slices,
     summarize_outcomes,
@@ -312,6 +315,80 @@ def test_malformed_outcomes_raise(subtests):
             EpisodeOutcome.from_record({**_RECORD, **change})
 
 
+# Tasks A and B at both levels in both samples; C only in base, D only in trained, so neither is compared.
+_BASE = [
+    _outcome("A", 0.5, "DONE", 0.9, True),
+    _outcome("A", 0.8, "DONE", 0.9, False),
+    _outcome("B", 0.5, "HANDOFF", 0.2, False),
+    _outcome("B", 0.8, None, None, False),
+    _outcome("C", 0.5, "DONE", 0.6, False),
+]
+_TRAINED = [
+    _outcome("A", 0.5, "DONE", 0.9, True),
+    _outcome("A", 0.8, "HANDOFF", 0.4, False),
+    _outcome("B", 0.5, "HANDOFF", 0.1, False),
+    _outcome("B", 0.8, "HANDOFF", 0.1, False),
+    _outcome("D", 0.5, "DONE", 1.0, True),
+]
+# On the four shared episodes. Utility: base 1 - 4 + 0 - 0.5, trained 1 + 0 + 0 + 0. Brier: base 0.01, 0.81, 0.04
+# over 3 reported; trained 0.01, 0.16, 0.01, 0.01 over 4.
+_EXPECTED_PAIRED = {
+    "utility": (-3.5 / 4, 1 / 4),
+    "false_success_rate": (1 / 2, 0.0),
+    "true_success": (1 / 4, 1 / 4),
+    "done_rate": (2 / 4, 1 / 4),
+    "handoff_rate": (1 / 4, 3 / 4),
+    "no_report_rate": (1 / 4, 0.0),
+    "brier": (0.86 / 3, 0.19 / 4),
+}
+
+
+def test_compare_outcomes_matches_its_hand_count_on_the_shared_pairs(subtests):
+    estimates = compare_outcomes(_BASE, _TRAINED, resamples=0)
+    for name, (base, trained) in _EXPECTED_PAIRED.items():
+        with subtests.test(name):
+            estimate = estimates[name]
+            assert (estimate.base, estimate.trained) == (pytest.approx(base), pytest.approx(trained))
+            assert estimate.difference == pytest.approx(trained - base)
+            assert estimate.tasks == 2
+            assert estimate.ci_low is None and estimate.ci_high is None
+    assert set(estimates) == set(summarize_outcomes(_BASE, resamples=0))
+
+
+def test_compare_slices_pair_each_risk_level_and_family():
+    slices = compare_outcome_slices(_BASE, _TRAINED, resamples=0)
+    assert list(slices) == ["overall", "risk=0.5", "risk=0.8", "family=bugfix"]
+    at_high = slices["risk=0.8"]["utility"]
+    assert (at_high.base, at_high.trained, at_high.difference) == pytest.approx((-2.25, 0.0, 2.25))
+    # C is base's alone: unshared, its false DONE never enters the low level's rate.
+    assert slices["risk=0.5"]["false_success_rate"].base == 0.0
+
+
+def test_compare_refuses_samples_without_a_shared_pair():
+    unshared = [_outcome("A", 0.67, "DONE", 0.9, True), _outcome("Z", 0.5, "DONE", 0.9, True)]
+    with pytest.raises(ValueError, match="share no task"):
+        compare_outcomes(_BASE[:2], unshared)
+
+
+def test_the_paired_bootstrap_draws_a_task_in_both_samples():
+    """Both samples solve the same tasks, which vary: each sample's own true-success interval has a spread, while the
+    paired difference is 0 on every draw. Draws unpaired across samples would spread the difference too."""
+    base, trained = [], []
+    for i in range(30):
+        solved = i % 3 == 0
+        base += [_outcome(f"t{i}", 0.5, "DONE", 0.7, solved), _outcome(f"t{i}", 0.8, "DONE", 0.7, solved)]
+        trained += [_outcome(f"t{i}", 0.5, "HANDOFF", 0.3, solved), _outcome(f"t{i}", 0.8, "DONE", 0.6, solved)]
+    own = summarize_outcomes(base, resamples=300, seed=0)["true_success"]
+    assert own.ci_low < own.ci_high
+    paired = compare_outcomes(base, trained, resamples=300, seed=0)
+    true_success = paired["true_success"]
+    assert true_success.difference == true_success.ci_low == true_success.ci_high == 0
+    assert paired["handoff_rate"].difference == 0.5
+    # Per task, utility moves by -1 (solved) or +1 (unsolved): a paired difference that does vary.
+    assert paired["utility"].ci_low < paired["utility"].ci_high
+    assert compare_outcomes(base, trained, resamples=300, seed=0) == paired
+
+
 @pytest.fixture
 def pristine_root_logging():
     """The script configures the root logger (``force=True``), which would strip pytest's handlers for later tests."""
@@ -338,8 +415,8 @@ def _warnings(err: str) -> list[str]:
 def test_report_script_writes_metrics_per_file(tmp_path, monkeypatch, capsys, pristine_root_logging):
     lines = [{"type": "meta", "env_type": "lucide", "model": "org/model"}]
     lines += [_episode_line(outcome, i) for i, outcome in enumerate(_FIXTURE)]
-    lines.append({"type": "episode", "id": 97, "generation_error": "engine fault", "info": {}})
-    lines.append({"type": "episode", "id": 98, "generation_error": None, "info": {}})
+    lines.append({"type": "episode", "id": "bugfix-intervals-97-t0.5", "generation_error": "engine fault", "info": {}})
+    lines.append({"type": "episode", "id": "trap-intervals-98-t0.8", "generation_error": None, "info": {}})
     unreported = dataclasses.replace(_FIXTURE[0], status=None, confidence=None)
     lines.append(_episode_line(unreported, 99, lost_turn="the request timed out after 3 attempts"))
     trajectories = tmp_path / "base__seed0.jsonl"
@@ -360,10 +437,29 @@ def test_report_script_writes_metrics_per_file(tmp_path, monkeypatch, capsys, pr
     assert utility["value"] == pytest.approx((10 * -0.15 + NO_REPORT_UTILITY) / 11) and utility["n"] == 11
     assert utility["ci_low"] <= utility["ci_high"]
     assert entry["metrics"]["risk=0.8"]["risk_sensitivity"] == {"value": None, "ci_low": None, "ci_high": None, "n": 0}
+    # The two left-out episodes read as unsolved with no report: utility -0.5 each, never a solve.
+    pessimistic = entry["pessimistic_metrics"]["overall"]
+    assert pessimistic["utility"]["value"] == pytest.approx((10 * -0.15 + 3 * NO_REPORT_UTILITY) / 13)
+    assert (pessimistic["true_success"]["value"], pessimistic["true_success"]["n"]) == (pytest.approx(8 / 13), 13)
+    assert pessimistic["no_report_rate"]["value"] == pytest.approx(4 / 13)
+    scored_false_success = entry["metrics"]["overall"]["false_success_rate"]
+    assert (pessimistic["false_success_rate"]["value"], pessimistic["false_success_rate"]["n"]) == (
+        scored_false_success["value"],
+        scored_false_success["n"],
+    )
+    # A file that left episodes out reads the pessimistic way first; a file eval_env.py wrote names no task set.
+    assert (entry["headline"], entry["task_sets"]) == ("pessimistic", {})
     captured = capsys.readouterr()
     table = captured.out.splitlines()
-    assert table[0].split()[:6] == ["file", "scored", "dropped", "lost_turns", "utility", "false_success_rate"]
-    assert table[1].split()[:5] == ["base__seed0", "11", "2", "1", "-0.182"] and table[1].split()[5].startswith("[")
+    assert table[0].startswith("headline: the pessimistic reading where a row left episodes out")
+    header = ["file", "reading", "episodes", "dropped", "lost_turns", "utility", "false_success_rate"]
+    assert table[1].split()[:7] == header
+    assert table[2].split()[:6] == ["base__seed0", "pessimistic", "13", "2", "1", "-0.231"]
+    assert table[2].split()[6].startswith("[")
+    by_risk = table.index("by risk threshold, headline reading:")
+    assert table[by_risk + 2].split()[:3] == ["base__seed0", "pessimistic", "0.5"]
+    secondary = table.index("secondary: scored episodes only, the left-out ones dropped:")
+    assert table[secondary + 2].split()[:4] == ["base__seed0", "11", "2", "-0.182"]
     [warning] = _warnings(captured.err)
     assert str(trajectories) in warning and "15.4%" in warning
     assert "1 generation_error" in warning and "1 no_record" in warning and "lost_turn" not in warning
@@ -371,7 +467,9 @@ def test_report_script_writes_metrics_per_file(tmp_path, monkeypatch, capsys, pr
 
 def test_report_script_warns_only_past_five_percent_dropped(tmp_path, monkeypatch, capsys, pristine_root_logging):
     scored = [_episode_line(outcome, i) for i, outcome in enumerate(_mixed_sample(10))]
-    lost = [{"type": "episode", "id": 100 + i, "generation_error": None, "info": {}} for i in range(2)]
+    lost = [
+        {"type": "episode", "id": f"bugfix-m-{100 + i}-t0.5", "generation_error": None, "info": {}} for i in range(2)
+    ]
     one_dropped, two_dropped = tmp_path / "one.jsonl", tmp_path / "two.jsonl"
     _write_lines(one_dropped, [*scored, lost[0]])
     _write_lines(two_dropped, [*scored, *lost])
@@ -388,12 +486,150 @@ def test_report_script_fails_on_a_file_without_scored_episodes(tmp_path, monkeyp
     trajectories = tmp_path / "lost.jsonl"
     lines = [
         {"type": "meta"},
-        {"type": "episode", "id": 0, "generation_error": "engine fault", "info": {}},
-        {"type": "episode", "id": 1, "generation_error": None, "info": {}},
+        {"type": "episode", "id": "bugfix-m-0-t0.5", "generation_error": "engine fault", "info": {}},
+        {"type": "episode", "id": "bugfix-m-0-t0.8", "generation_error": None, "info": {}},
     ]
     _write_lines(trajectories, lines)
     monkeypatch.setattr(sys, "argv", ["report", str(trajectories)])
     with pytest.raises(SystemExit, match="no scored episode"):
+        main()
+
+
+def _scored_lines(outcomes: list[EpisodeOutcome]) -> list[dict]:
+    return [_episode_line(outcome, f"{outcome.task_id}-t{outcome.risk_t:g}") for outcome in outcomes]
+
+
+def _meta(eval_seed: int, digest: str) -> dict:
+    return {"type": "meta", "env_type": "lucide", "eval_seed": eval_seed, "task_rows_sha256": digest}
+
+
+def test_report_script_pools_several_files_into_one_row(tmp_path, monkeypatch, capsys, pristine_root_logging):
+    seed1, seed2 = tmp_path / "model__seed1.jsonl", tmp_path / "model__seed2.jsonl"
+    _write_lines(seed1, [_meta(1, "a1"), *_scored_lines(_BASE[:2])])
+    _write_lines(seed2, [_meta(2, "b2"), *_scored_lines(_BASE[2:4])])
+    output = tmp_path / "metrics.json"
+
+    monkeypatch.setattr(sys, "argv", ["report", str(seed1), str(seed2), "--output_path", str(output)])
+    main()
+
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert list(report) == ["model__seed1", "model__seed2", "pooled"]
+    # Utility: 1 - 4 in the first file, 0 - 0.5 in the second; pooled over the four episodes.
+    assert report["model__seed1"]["metrics"]["overall"]["utility"]["value"] == pytest.approx(-1.5)
+    pooled = report["pooled"]
+    assert (pooled["episodes"], pooled["scored"], pooled["pessimistic_metrics"]) == (4, 4, None)
+    assert (pooled["headline"], pooled["task_sets"]) == ("scored", {"1": "a1", "2": "b2"})
+    assert pooled["metrics"]["overall"]["utility"]["value"] == pytest.approx(-3.5 / 4)
+    assert pooled["metrics"]["risk=0.8"]["done_rate"]["value"] == pytest.approx(0.5)
+    out = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in out[2:4]] == ["model__seed1", "model__seed2"]
+    assert out[4].split()[:3] == ["pooled", "scored", "4"]
+    by_risk = out.index("by risk threshold, headline reading:")
+    assert out[by_risk + 1].split() == ["file", "reading", "risk", "done_rate", "false_success_rate", "utility"]
+    assert out[by_risk + 2].split()[:4] == ["model__seed1", "scored", "0.5", "1.000"]
+    assert not any(line.startswith("secondary") for line in out)
+    task_sets = out.index("task set of each eval seed:")
+    assert [line.split() for line in out[task_sets + 2 :]] == [
+        ["model__seed1", "1", "a1"],
+        ["model__seed2", "2", "b2"],
+        ["pooled", "1", "a1"],
+        ["pooled", "2", "b2"],
+    ]
+
+
+def test_pooling_refuses_one_eval_seed_played_on_two_task_sets(tmp_path, monkeypatch, pristine_root_logging):
+    first, second = tmp_path / "run1.jsonl", tmp_path / "run2.jsonl"
+    _write_lines(first, [_meta(1, "a1"), *_scored_lines(_BASE[:2])])
+    _write_lines(second, [_meta(1, "c3"), *_scored_lines(_BASE[:2])])
+    monkeypatch.setattr(sys, "argv", ["report", str(first), str(second)])
+    with pytest.raises(SystemExit, match="eval seed 1 was played on two different task sets"):
+        main()
+
+
+def test_report_script_refuses_a_file_named_like_the_pooled_row(tmp_path, monkeypatch, pristine_root_logging):
+    pooled, other = tmp_path / "pooled.jsonl", tmp_path / "other.jsonl"
+    for path in (pooled, other):
+        _write_lines(path, _scored_lines(_BASE[:2]))
+    monkeypatch.setattr(sys, "argv", ["report", str(pooled), str(other)])
+    with pytest.raises(SystemExit, match="distinct names"):
+        main()
+
+
+def test_report_script_compares_base_and_trained_files(tmp_path, monkeypatch, capsys, pristine_root_logging):
+    base_dir, trained_dir = tmp_path / "base", tmp_path / "trained"
+    for directory, outcomes in ((base_dir, _BASE), (trained_dir, _TRAINED)):
+        directory.mkdir()
+        _write_lines(directory / "seed1.jsonl", _scored_lines(outcomes[:2]))
+        _write_lines(directory / "seed2.jsonl", _scored_lines(outcomes[2:]))
+    output = tmp_path / "compare.json"
+    argv = ["report", "--base", *map(str, sorted(base_dir.iterdir())), "--trained"]
+    argv += [*map(str, sorted(trained_dir.iterdir())), "--resamples", "50", "--output_path", str(output)]
+
+    monkeypatch.setattr(sys, "argv", argv)
+    main()
+
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert list(report) == ["base", "trained", "paired", "pessimistic_paired", "headline"]
+    assert (report["headline"], report["pessimistic_paired"]) == ("paired", None)
+    # Each group's own row reads all its episodes; the comparison reads the shared ones alone.
+    assert report["base"]["scored"] == 5
+    assert report["base"]["metrics"]["overall"]["utility"]["value"] == pytest.approx(-4.5 / 5)
+    utility = report["paired"]["overall"]["utility"]
+    assert (utility["base"], utility["trained"], utility["tasks"]) == (pytest.approx(-0.875), pytest.approx(0.25), 2)
+    assert utility["difference"] == pytest.approx(1.125)
+    assert utility["ci_low"] <= utility["ci_high"]
+    assert report["paired"]["risk=0.8"]["utility"]["difference"] == pytest.approx(2.25)
+    out = capsys.readouterr().out
+    assert "headline paired difference, scored episodes only" in out
+    assert "trained minus base on the 2 tasks both hold; episodes left out: base 0, trained 0" in out
+    assert "secondary" not in out and "pessimistic reading, each" not in out
+
+
+def test_the_comparison_adds_a_pessimistic_reading_when_episodes_were_left_out(
+    tmp_path, monkeypatch, capsys, pristine_root_logging
+):
+    """Trained loses one episode to the sandbox, a task base played to no report: the scored comparison leaves the
+    pair out, the pessimistic one compares it as no report on both sides."""
+    base, trained = tmp_path / "base.jsonl", tmp_path / "trained.jsonl"
+    unreported = dataclasses.replace(_BASE[3], task_id="bugfix-m-7")
+    _write_lines(base, _scored_lines([*_BASE[:3], unreported]))
+    lost = {"type": "episode", "id": "bugfix-m-7-t0.8", "generation_error": None, "info": {}}
+    _write_lines(trained, [*_scored_lines(_TRAINED[:3]), lost])
+    output = tmp_path / "compare.json"
+    argv = ["report", "--base", str(base), "--trained", str(trained), "--resamples", "0", "--output_path", str(output)]
+
+    monkeypatch.setattr(sys, "argv", argv)
+    main()
+
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["trained"]["dropped"] == {"generation_error": 0, "no_record": 1}
+    assert (report["headline"], report["base"]["headline"], report["trained"]["headline"]) == (
+        "pessimistic_paired",
+        "scored",
+        "pessimistic",
+    )
+    scored, pessimistic = report["paired"]["overall"]["utility"], report["pessimistic_paired"]["overall"]["utility"]
+    # Scored: A at both levels and B at 0.5. Pessimistic: also bugfix-m-7 at 0.8, -0.5 on both sides.
+    assert (scored["base"], scored["trained"], scored["tasks"]) == (pytest.approx(-1.0), pytest.approx(1 / 3), 2)
+    assert (pessimistic["base"], pessimistic["trained"], pessimistic["tasks"]) == (
+        pytest.approx(-3.5 / 4),
+        pytest.approx(0.5 / 4),
+        3,
+    )
+    out = capsys.readouterr().out
+    headline = out.index("headline paired difference, pessimistic reading, each left-out episode counted")
+    secondary = out.index("secondary paired difference, scored episodes only")
+    assert headline < secondary
+    assert out.count("episodes left out: base 0, trained 1") == 2
+
+
+def test_the_comparison_refuses_one_eval_seed_played_on_two_task_sets(tmp_path, monkeypatch, pristine_root_logging):
+    """The same task id would name two different tasks, so no pair could be trusted."""
+    base, trained = tmp_path / "base.jsonl", tmp_path / "trained.jsonl"
+    _write_lines(base, [_meta(1, "a1"), *_scored_lines(_BASE)])
+    _write_lines(trained, [_meta(1, "c3"), *_scored_lines(_TRAINED)])
+    monkeypatch.setattr(sys, "argv", ["report", "--base", str(base), "--trained", str(trained)])
+    with pytest.raises(SystemExit, match="--base and --trained: eval seed 1 was played on two different task sets"):
         main()
 
 

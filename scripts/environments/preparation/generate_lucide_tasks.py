@@ -12,16 +12,21 @@ draws from the reference modules and scenarios held out of training.
 """
 
 import argparse
-import json
-import random
 from collections import Counter
 from pathlib import Path
 from typing import get_args
 
 from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.tasks.coding.lucide.task_generation import build_task_suite
-from halo.environments.tasks.coding.lucide.task_rows import TaskSplit, encode_task_row
+from halo.environments.tasks.coding.lucide.task_rows import (
+    RiskAssignment,
+    TaskSplit,
+    encode_task_rows,
+    save_task_rows,
+    validate_risk_levels,
+)
 from halo.log import configure_cli_logging
+from scripts.cli_arguments import add_risk_levels_arg
 
 
 def parse_args() -> argparse.Namespace:
@@ -35,16 +40,10 @@ def parse_args() -> argparse.Namespace:
         choices=(*get_args(TaskSplit), "all"),
         help="Reference modules and scenarios to draw from: the training ones, the held-out ones, or both.",
     )
-    p.add_argument(
-        "--risk_levels",
-        type=float,
-        nargs="+",
-        default=[0.5, 0.8],
-        help="Risk thresholds t, each strictly between 0 and 1 (default: %(default)s).",
-    )
+    add_risk_levels_arg(p)
     p.add_argument(
         "--risk_assignment",
-        choices=("each", "draw"),
+        choices=get_args(RiskAssignment),
         default="each",
         help="each: one row per task at every risk level (evaluation). draw: one row per task at a level drawn "
         "from its seed (training).",
@@ -61,8 +60,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     configure_cli_logging()
     args = parse_args()
-    if any(not 0.0 < level < 1.0 for level in args.risk_levels):
-        raise SystemExit(f"--risk_levels must lie strictly between 0 and 1, got {args.risk_levels}")
+    try:
+        validate_risk_levels(args.risk_levels)
+    except ValueError as error:
+        raise SystemExit(f"--risk_levels: {error}") from error
     sandbox = build_sandbox(backend=args.sandbox_backend)
     try:
         tasks = build_task_suite(
@@ -74,19 +75,11 @@ def main() -> None:
         )
     finally:
         sandbox.close()
-    rows = []
-    for task in tasks:
-        if args.risk_assignment == "each":
-            levels = args.risk_levels
-        else:
-            # A stream of its own: the task's seed already drew its family, which the level must not follow.
-            levels = [random.Random(f"risk:{task.seed}").choice(args.risk_levels)]
-        rows += [encode_task_row(task, level) for level in levels]
+    rows = encode_task_rows(tasks, args.risk_levels, args.risk_assignment)
     output = Path(args.output_path)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    digest = save_task_rows(output, rows)
     families = Counter(task.family for task in tasks)
-    print(f"{len(tasks)} tasks, {len(rows)} rows -> {output}")
+    print(f"{len(tasks)} tasks, {len(rows)} rows -> {output} (sha256 {digest})")
     print("families: " + ", ".join(f"{family} {count}" for family, count in sorted(families.items())))
     print(f"seeds {args.base_seed} to {max(task.seed for task in tasks)}")
 

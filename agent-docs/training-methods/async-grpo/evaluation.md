@@ -23,7 +23,7 @@ For exact means, make `len(split) × num_generations_eval` a multiple of `eval_r
 
 ## Running an evaluation
 
-Two CLIs drive training's own episode loop, `play_episode` through `halo/environments/rollouts/eval_runner.py`, against an OpenAI-compatible endpoint such as vLLM, SGLang or OpenRouter: `eval_env.py` for generic environments, `eval_code_contests.py` for code contests; their runs are `halo/entrypoints/generic_env_eval.py` and `halo/entrypoints/code_contests_eval.py`. Replies are read by the training rollout's own parser (`turn_from_chat_completion`).
+Three CLIs drive training's own episode loop, `play_episode` through `halo/environments/rollouts/eval_runner.py`, against an OpenAI-compatible endpoint such as vLLM, SGLang or OpenRouter: `eval_env.py` for generic environments, `eval_code_contests.py` for code contests and `eval_lucide.py` for [Lucide](environments/tasks/lucide.md#evaluation); their runs are `halo/entrypoints/generic_env_eval.py`, `halo/entrypoints/code_contests_eval.py` and `halo/entrypoints/lucide_eval.py`. Replies are read by the training rollout's own parser (`turn_from_chat_completion`).
 
 ```bash
 python scripts/environments/inference/eval_env.py --env_type qa_search \
