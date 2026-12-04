@@ -1,19 +1,22 @@
 #!/usr/bin/env python
-"""``eval_lucide.py``'s driver: the seed alone fixes the held-out task set, and the environment it builds from a
-training recipe runs in bubblewrap without network on the environment's own reward terms, so it needs no
-credential."""
+"""``eval_lucide.py``'s driver: the seed alone fixes the held-out task set and seeds the requests, and the environment
+it builds from a training recipe runs in bubblewrap without network on the environment's own reward terms, so it needs
+no credential."""
 
 import argparse
 import dataclasses
+import json
 
 import pytest
 
 from halo.entrypoints import lucide_eval
 from halo.entrypoints.eval_contract import TrainingContract
+from halo.environments.rollout_config import RolloutConfig
 from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 from halo.environments.tasks.coding.lucide.scenario_tasks import SCENARIOS
 from halo.environments.tasks.coding.lucide.task_rows import CONTEXT_FIELDS, LucideTask, save_task_rows
+from halo.environments.tasks.coding.lucide.trajectory_outcomes import EVAL_SEED_KEY
 from halo.rewards.terms import ENVIRONMENT_REWARD_SOURCES, EnvironmentTerm, parse_reward_terms
 from tests.common.repo import REPO_ROOT
 
@@ -46,6 +49,7 @@ def _args(tmp_path, **overrides) -> argparse.Namespace:
         "num_tasks": 2,
         "risk_levels": [0.5, 0.8],
         "max_workers": 2,
+        "save_reasoning": False,
         "output_dir": str(tmp_path / "eval"),
     }
     return argparse.Namespace(**{**flags, **overrides})
@@ -104,6 +108,47 @@ def test_the_eval_builds_the_environment_from_the_overridden_config(contract, tm
         lucide_eval.run_lucide_eval(_args(tmp_path))
     assert built == [("lucide", lucide_eval.resolve_eval_env_config(contract.env_config))]
     assert not (tmp_path / "eval").exists(), "nothing is written before an episode runs"
+
+
+@pytest.mark.parametrize("save_reasoning", [False, True])
+def test_the_eval_seed_seeds_the_requests_and_reasoning_is_kept_on_request(tmp_path, monkeypatch, save_reasoning):
+    class _Env:
+        sandbox = None
+        max_turns = 24
+        system_prompt = "system"
+
+        def verify_backend(self):
+            pass
+
+        def get_tools_schema(self):
+            return []
+
+        def close(self):
+            pass
+
+    context = {field: f"<{field}>" for field in CONTEXT_FIELDS} | {"family": "trap"}
+    row = {**context, "prompt": "Fix it.", "id": "trap-lru-3-t0.5"}
+    collected = []
+
+    async def collect(env, examples, client, **kwargs):
+        collected.append(kwargs)
+        return []
+
+    monkeypatch.setattr(lucide_eval, "LucideEnvironment", _Env)
+    monkeypatch.setattr(lucide_eval, "build_environment", lambda env_type, config: _Env())
+    monkeypatch.setattr(TrainingContract, "rollout_config", lambda self, env: RolloutConfig())
+    monkeypatch.setattr(lucide_eval, "build_eval_rows", lambda seed, num_tasks, risk_levels, sandbox: [row])
+    monkeypatch.setattr(lucide_eval, "build_openai_client", lambda **kwargs: None)
+    monkeypatch.setattr(lucide_eval, "collect_results", collect)
+    monkeypatch.setattr(lucide_eval, "report", lambda *args, **kwargs: None)
+    monkeypatch.setattr(lucide_eval, "report_trajectory_files", lambda *args, **kwargs: argparse.Namespace(text=""))
+    lucide_eval.run_lucide_eval(_args(tmp_path, seed=3, save_reasoning=save_reasoning))
+
+    [kwargs] = collected
+    assert (kwargs["seed"], kwargs["include_reasoning"]) == (3, save_reasoning)
+    [trajectories] = (tmp_path / "eval").glob("*.jsonl")
+    meta = json.loads(trajectories.read_text().splitlines()[0])
+    assert (meta["seed"], meta[EVAL_SEED_KEY], meta["save_reasoning"]) == (3, 3, save_reasoning)
 
 
 @pytest.mark.parametrize(

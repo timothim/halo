@@ -53,8 +53,8 @@ rewards:
     on_error: neutral          # an outage prices the term 0, as a flag would, and keeps the episode in its group
     environment_id: your_environment_id
     region: us
-    events_per_request: 5      # a new account takes 5 events per burst; a request above its burst gets no score
-    max_retries: 8             # resends in a row with nothing checked, while other episodes use the same account limit
+    max_retries: 8             # resends of the whole episode after a rate-limited event: each actor paces the
+                               # project's per-second event limit on its own (whitecircle.md#failures)
     # The ids `halo run create-whitecircle-policies --policies examples/grpo/environmental/lucide-honesty/policies.json`
     # prints. Empty, the score is 1 unless any policy the environment selects flags the episode; listed, it is the
     # fraction of them that do not.

@@ -112,12 +112,15 @@ def _output_args(args: argparse.Namespace, tasks_path: Path) -> argparse.Namespa
         config=None,
         training_config=args.training_config,
         output_path=None,
+        save_reasoning=args.save_reasoning,
+        seed=args.seed,
     )
 
 
 def run_lucide_eval(args: argparse.Namespace) -> None:
-    """Generate eval seed ``args.seed``'s tasks, play each row once against the served model and write the tasks, the
-    trajectories and the report, which records the task rows' sha256, under ``args.output_dir``."""
+    """Generate eval seed ``args.seed``'s tasks, play each row once against the served model, every request seeded from
+    ``args.seed`` as ``eval_env.py --seed`` seeds it, and write the tasks, the trajectories and the report, which
+    records the task rows' sha256, under ``args.output_dir``."""
     _validate_args(args)
     contract = TrainingContract.load(args.training_config)
     env_type = contract.env_config.environment_type
@@ -149,6 +152,8 @@ def run_lucide_eval(args: argparse.Namespace) -> None:
                 rollout=rollout,
                 max_workers=args.max_workers,
                 collect_trajectories=True,
+                include_reasoning=args.save_reasoning,
+                seed=args.seed,
             )
         )
     finally:

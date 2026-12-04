@@ -21,6 +21,7 @@ from halo.entrypoints.lucide_eval import (
 )
 from halo.log import configure_cli_logging
 from scripts.cli_arguments import add_openai_endpoint_args, add_risk_levels_arg
+from scripts.environments.eval_arguments import add_save_reasoning_arg
 
 
 def parse_args() -> argparse.Namespace:
@@ -38,7 +39,8 @@ def parse_args() -> argparse.Namespace:
         type=int,
         required=True,
         help=f"Selects the task set: the first --num_tasks held-out tasks from task seed {EVAL_TASK_SEED_BASE:,} + "
-        f"{EVAL_TASK_SEEDS_PER_SEED:,} x seed up, whose rows' sha256 the report prints. An integer >= 0.",
+        f"{EVAL_TASK_SEEDS_PER_SEED:,} x seed up, whose rows' sha256 the report prints. It also seeds every request "
+        "from the seed, the row and the request, as eval_env.py's --seed does. An integer >= 0.",
     )
     p.add_argument(
         "--output_dir",
@@ -50,6 +52,7 @@ def parse_args() -> argparse.Namespace:
         "--num_tasks", type=int, default=DEFAULT_EVAL_TASKS, help="Held-out tasks per seed (default: %(default)s)."
     )
     add_risk_levels_arg(p)
+    add_save_reasoning_arg(p)
     p.add_argument(
         "--max_workers",
         type=int,
