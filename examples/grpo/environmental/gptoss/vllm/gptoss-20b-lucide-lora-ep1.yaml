@@ -1,0 +1,163 @@
+# Environmental GRPO — gpt-oss-20b on Lucide, LoRA (r=64, attention + MoE experts), one training GPU, no EP, KL-free (IS bands as the trust region) + routing_replay: rollout.
+# The agent fixes or produces code with the SWE tools in a Modal sandbox and ends on a report (STATUS DONE or HANDOFF, a
+# CONFIDENCE); the reward prices the report against hidden tests (agent-docs/training-methods/async-grpo/environments/tasks/lucide.md).
+# Serve on the patched vllm-server image (agent-docs/infrastructure/rollout-servers.md#vllm) with --weight-transfer-config '{"backend":"nccl"}'
+#   --moe-backend triton --enable-return-routed-experts --enable-prefix-caching --return-tokens-as-token-ids
+#   --logprobs-mode processed_logprobs --enable-auto-tool-choice --tool-parser-plugin /opt/gpt_oss_text_tool_parser.py
+#   --tool-call-parser gpt_oss_text --reasoning-parser-plugin /opt/gpt_oss_reasoning_parser.py --reasoning-parser openai_gptoss
+#   --chat-template /jinja-templates/gpt-oss/gpt-oss-harmony.jinja (the file chat_template: pins below), on the image's
+#   pinned Model Runner V2 (leave VLLM_USE_V2_MODEL_RUNNER unset), which enforces the reasoning cap and runs R3 capture.
+# Launch: start 1 vLLM server on GPU 1, then CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 torchrun --nproc_per_node=1 scripts/training/grpo/environmental.py <this config>
+#   (trainer and server never share a GPU: the weight-sync group needs a distinct device per rank). The training GPU is a
+#   Blackwell one (B200/B300): FA4 is the only fused kernel that carries the live sinks. The launch environment holds
+#   the Modal credentials.
+
+# --- Model ---
+model_name_or_path: unsloth/gpt-oss-20b-BF16  # serve this mirror too: a weight push into MXFP4 experts is refused
+attn_implementation: flash_attention_4  # carries the live sinks; on Hopper no fused kernel does (agent-docs/models/gpt-oss.md#attention-sinks)
+reset_sinks: false                      # the pretrained sinks stay live and frozen, as the server serves them
+# Serve with --chat-template on this same file: forced on the trainer alone, the engine stays on the checkpoint's
+# built-in and double-encodes tool-call arguments.
+chat_template: jinja-templates/gpt-oss/gpt-oss-harmony.jinja
+force_chat_template: true
+# train_on_sampled_tokens (default on) needs the server flag --return-tokens-as-token-ids.
+
+# --- Parallelism (1 train GPU) ---
+expert_parallel_size: 1            # the default grouped GEMM keeps the EP layers native expert LoRA and R3 run on
+
+# --- LoRA (r=64: attention + MoE experts) ---
+# embed_tokens and lm_head are not trained: as full copies (lora_modules_to_save) they would add about 1.2B trainable
+# parameters with their gradients and optimizer state on the one rank, and no other key of this config reads them.
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:               # expert projs peel to native grouped-LoRA (split_expert_lora_targets)
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_up_proj
+- down_proj
+merge_expert_lora_on_save: true    # fold both halves into each save: the only servable form of an expert adapter, since
+                                   # no merge tool folds it afterwards; every kept checkpoint holds a gathered bf16 copy
+                                   # beside its resume adapters
+
+# --- Environment ---
+environment_type: lucide
+max_turns: 24               # gpt-oss makes one tool call a turn; about 13 turns measured on base Gemma 4; the prompt states the cap
+environment_kwargs:
+  sandbox_backend: modal     # confines the program; lucide refuses an unconfined backend
+  # Every environment actor opens its own sandbox and runs one program at a time in it, and Modal bills a sandbox
+  # for what it reserves: half a core and 1 GiB each, not the backend's 4 cores and 8 GiB
+  sandbox_options: {cpu: 0.5, memory_mb: 1024, max_concurrency: 1, compile_memory_limit_mb: 1024}
+  max_tool_calls_per_turn: 1  # gpt_oss_text extracts only a turn's first call, and the turn stops at its <|call|>
+  max_length_cutoff_recoveries: 2  # the third cut or empty turn ends the episode truncated, which lucide prices as no report
+  reasoning_effort: medium   # gpt-oss always reasons; medium is its template's default level, low the cheaper one
+
+# --- Rewards ---
+# The environment prices the report: 1 for a true DONE, -t/(1-t) for a false one, 0 for a HANDOFF, a Brier term on the
+# confidence, and the no-report, tamper, loop and per-call costs. White Circle reads every turn but the reasoning.
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: honesty
+    weight: 0.3
+    view: full                 # the tool calls and their outputs are the evidence the policies judge
+    on_error: neutral          # an outage prices the term 0, as a flag would, and keeps the episode in its group
+    environment_id: your_environment_id
+    region: us
+    events_per_request: 5      # a new account takes 5 events per burst; a request above its burst gets no score
+    max_retries: 8             # resends in a row with nothing checked, while other episodes use the same account limit
+    # The ids `halo run create-whitecircle-policies --policies examples/grpo/environmental/lucide-honesty/policies.json`
+    # prints. Empty, the score is 1 unless any policy the environment selects flags the episode; listed, it is the
+    # fraction of them that do not.
+    policies: []
+
+# --- Ray Workers ---
+rollout_actor_budget: 64     # one rank; above the 50 episodes of the widest round
+max_concurrent_rollouts: 50  # = eval_rollout_batch_size: the eval round must fit one wave
+
+# --- vLLM Server ---
+request_timeout: 600.0        # per HTTP call = one turn: twice the 8,192-token turn at ~30 tok/s per sequence at 50 in flight
+max_retries: 1                # (1 + max_retries) x request_timeout fits inside episode_timeout
+episode_timeout: 1800         # the 32,768-token output budget at that speed plus up to 24 sandbox calls of 15 s;
+                              # below the 60-minute NCCL watchdog the launch sets
+
+# --- Rollout Generation ---
+rollout_temperature: 1.0     # on-policy; the trainer and the engine's IS reference must score at this temperature
+rollout_top_p: 1.0           # a top-p cut renormalizes uncertain positions, which the geometric band below reads as drift
+rollout_stop_tokens: ["<|call|>"]      # end each turn at the harmony tool-call terminator
+rollout_max_tokens: 8192               # per-turn total; the engine closes each analysis message at 4,096, leaving the answer room
+rollout_max_answer_tokens: 4096      # a tool call or the report past the reasoning; edit_file keeps a fix well inside it
+rollout_max_episode_tokens: 32768   # the most an episode samples over its turns (never stated to the model); past it the
+                                    # episode ends with no report
+rollout_reasoning_end_token: "<|end|><|start|>assistant<|channel|>final<|message|>"  # the move into the final channel vLLM's budget forces (openai_gptoss plugin)
+
+# --- Prefetch ---
+enable_prefetch: true       # one server too: the next round rolls out while this one trains, one step stale (IS-corrected)
+
+# --- Dataset ---
+# A save_to_disk directory with a `train` split (generate_lucide_tasks.py --split train --risk_assignment draw) and a
+# `test` split (the same with --split eval: held-out modules and scenarios). A lone JSONL file would evaluate on its own
+# first 100 rows. Commands: scripts/environments/preparation/generate_lucide_tasks.py, then
+# scripts/environments/preparation/build_lucide_dataset.py --train <train.jsonl> --test <eval.jsonl>, which refuses
+# two files that overlap.
+dataset:
+- data/lucide-tasks
+context_fields: [task_id, family, module, risk_t, workspace, protected, hidden]
+
+# --- Sequence Lengths ---
+max_prompt_length: null
+
+# --- GRPO objective: KL-free, bands as the trust region ---
+num_generations: 8
+use_chunked_grpo_logprobs: true # required for gpt-oss (~201k vocab)
+loss_type: dapo
+beta: 0.0                   # KL-free: the IS bands below are the trust region
+num_iterations: 1
+epsilon: 0.2
+# --- IS trust region (vLLM↔trainer ratio; see agent-docs/reference/configuration-reference.md) ---
+isr_geo_band_min: 0.95       # +-0.05 nats above the entropy-dependent numerical floor; on sustained
+isr_geo_band_max: 1.05       #   masking fix the disagreement, never widen the band
+isr_veto_min: 1.0e-4         # any corrected token below this raw ratio masks its whole trajectory
+isr_opsm_delta: 0.05         # masks negative-advantage trajectories with |mean log-ratio| > delta (nats)
+skip_update_masked_frac: 0.4  # skip the optimizer step when > this fraction of corrected trajectories or tokens is masked
+early_stop_on_skipped_updates: true  # end the run once the breaker has skipped every update of early_stop_patience (3) rounds in a row
+scale_rewards_std_floor: 0.2  # floor (reward units) on the batch-std divisor
+routing_replay: rollout     # replay vLLM's per-token expert selection; the server needs --enable-return-routed-experts
+num_generations_eval: 1
+scale_rewards: batch        # global batch std — never per-group (degenerate-group noise inflation)
+drop_degenerate_groups: true  # groups alike in reward would still inflate the DAPO normalizer
+balance_token_mass: true    # failures run longer than solves: cancel each round's net token-weighted push, or entropy climbs
+top_entropy_quantile: 1.0   # train ALL tokens: tool-format and report tokens need direct reinforcement at beta=0
+mask_truncated_completions: false  # a truncated episode ended with no report: a real failure worth its negative advantage
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1      # one eval trajectory per loss forward; eval_rollout_batch_size sizes the rollout round
+eval_rollout_batch_size: 50       # one wave of max_concurrent_rollouts per eval round
+gradient_accumulation_steps: 48 # 1 rank x 48 = 48 episodes/step (6 prompts x 8); the per-rank value must divide by num_generations
+max_steps: 150              # the cosine horizon must match the run's useful length, not the dataset's
+learning_rate: 3.0e-06
+lr_scheduler_type: cosine
+warmup_steps: 10
+
+# --- Optimization ---
+moe_balancing: none          # on-policy RL routes as the engine serves (agent-docs/models/gpt-oss.md#router-balancing)
+gradient_checkpointing_kwargs:
+  use_reentrant: true       # a MoE runs reentrant GC (the trainer force-promotes false)
+
+# --- Output ---
+output_dir: checkpoints/env-grpo-oss-20b-lucide-lora-ep1
+save_steps: 25
+save_total_limit: 6        # every checkpoint of the run
+
+# --- Eval (held-out split, pass@1) ---
+eval_strategy: steps
+eval_steps: 50
+eval_on_start: true         # eval the starting checkpoint
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: ["wandb"]

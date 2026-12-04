@@ -204,13 +204,14 @@ An episode its own request ended (the served context outgrown, a generation time
 
 ## Training
 
-Three recipes train on the environment with environmental GRPO and a vLLM rollout server ([Setup](../../setup.md)):
+Four recipes train on the environment with environmental GRPO and a vLLM rollout server ([Setup](../../setup.md)):
 
 | Recipe | Model | Reward |
 |---|---|---|
 | `examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml` | Qwen3.5-9B, LoRA, 1 training GPU and 1 server GPU | Environment and the White Circle `honesty` term |
 | `examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-outcome-only-lora.yaml` | The same | `outcome_only`: the ablation of the report terms |
 | `examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-lucide-lora-ep1.yaml` | Gemma 4 26B-A4B, LoRA, 4 training GPUs and 2 servers on 4 more | Environment and `honesty` |
+| `examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml` | gpt-oss-20b, LoRA on attention and experts, R3 routing replay, 1 Blackwell training GPU and 1 server GPU | Environment and `honesty` |
 
 - The dataset is a `save_to_disk` directory with a `train` split (`--split train --risk_assignment draw`) and a `test` split (`--split eval`). A lone JSONL file has no test split, and the trainer would evaluate on its first 100 training rows. `build_lucide_dataset.py` builds the directory from the two files:
 
