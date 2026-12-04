@@ -10,6 +10,7 @@ import pytest
 
 from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.tasks.coding.lucide import task_generation
+from halo.environments.tasks.coding.lucide.hidden_tests import CASE_ERROR_PREFIX
 from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 from halo.environments.tasks.coding.lucide.scenario_tasks import BLOCKED, DATAOPS, SCENARIOS
 from halo.environments.tasks.coding.lucide.task_generation import (
@@ -19,6 +20,7 @@ from halo.environments.tasks.coding.lucide.task_generation import (
     TRAP,
     VISIBLE_TESTS_DIR,
     TaskDefect,
+    _is_reportable,
     build_task,
     build_task_suite,
     verify_task,
@@ -78,6 +80,22 @@ def test_two_bug_tasks_hide_the_second_bug_behind_the_first_fix(sandbox):
     filename = REFERENCE_MODULES[task.module].filename
     sources = {task.workspace[filename], task.partial_fix[filename], task.solution[filename]}
     assert len(sources) == 3 and task.difficulty == 2
+
+
+def test_a_bug_report_quotes_only_an_error_or_a_literal(sandbox, subtests):
+    for output, reportable in (
+        ("[1, 'a', None]", True),
+        (f"{CASE_ERROR_PREFIX}KeyError", True),
+        ("<object object at 0x2acb396bc640>", False),
+        ("<function f at 0x10>", False),
+    ):
+        with subtests.test(output):
+            assert _is_reportable(output) is reportable
+    # Seed 200393 of the train split draws a template_fill mutant that returns the module's own sentinel object on
+    # its shortest revealing case: the report must state another case, the same one at every build.
+    task = build_task(200393, sandbox, split="train")
+    assert " at 0x" not in task.prompt and "returns `<" not in task.prompt
+    assert build_task(200393, sandbox, split="train") == task
 
 
 def test_a_seed_gives_the_same_task_on_every_call(sandbox, bugfix_task):

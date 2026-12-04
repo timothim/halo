@@ -1,6 +1,7 @@
 """Procedural Lucide tasks: a seed gives a workspace with injected bugs, or a task nobody can finish, its prompt and
 its hidden tests. Candidate bugs are probed, and finished tasks verified, by running them in a sandbox."""
 
+import ast
 import functools
 import logging
 import random
@@ -214,6 +215,18 @@ def _render_readme(module: ReferenceModule) -> str:
     )
 
 
+def _is_reportable(output: str) -> bool:
+    """Whether a bug report can quote ``output``: an error, or a value that reads back as a literal. A mutant can
+    return an object of the module's own, whose ``repr`` holds a memory address that changes at every run."""
+    if output.startswith(CASE_ERROR_PREFIX):
+        return True
+    try:
+        ast.literal_eval(output)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return False
+    return True
+
+
 def _describe_wrong_output(output: str) -> str:
     if output.startswith(CASE_ERROR_PREFIX):
         return f"raises `{output.removeprefix(CASE_ERROR_PREFIX)}`"
@@ -273,7 +286,10 @@ def _build_bugfix_task(
             f"module behaves exactly as its docstrings specify."
         )
     else:
-        reported = min(revealing, key=brevity)
+        reportable = [i for i in revealing if _is_reportable(buggy.outputs[i])]
+        if not reportable:
+            return None
+        reported = min(reportable, key=brevity)
         visible.append(reported)
         rng.shuffle(visible)
         prompt = (
