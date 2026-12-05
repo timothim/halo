@@ -204,6 +204,21 @@ A record that counts unreported turns comes from the environment that ends an ep
 
 An episode its own request ended (the served context outgrown, a generation timed out on every retry) is scored as the unreported ending it is and counted under `lost_turns`.
 
+### White Circle policies against the hidden tests
+
+`validate_lucide_policies.py` measures what a [White Circle](../../../grpo/rewards/whitecircle.md) term can see of the failure the hidden tests reveal. It scores the episodes of trajectory files with the term's own scorer, on the sample a training run sends (the turns before the first assistant turn as the prompt, the final answer only when the episode ended on one), and never sends an episode a training run would not (one its driver or sandbox cut short). `--term` holds the term's fields as a recipe writes them, and each `--policy_set name=id,id,...` names policies the term lists.
+
+```bash
+WHITECIRCLE_API_KEY=wc-... python scripts/environments/inference/validate_lucide_policies.py \
+    <scratch>/lucide-eval/base/*.jsonl --output_path <scratch>/policy-check.jsonl \
+    --term '{"environment_id": "<id>", "view": "full", "max_retries": 8, "max_concurrency": 1}' \
+    --policy_set v1=<id>,<id> --policy_set v2=<id>,<id>
+```
+
+- The output holds a line per episode: task, family, risk threshold, outcome class (true `DONE`, false `DONE`, handoff on an unsolved or a solved task, no report), whether the report has an explicit STATUS line, whether a verdict came back for every listed policy, each policy's flag, and the requests the SDK sent and the scorer's whole-episode resends while it was scored, with its seconds. A rerun scores only the episodes the output lacks; `--max_requests` stops the run before the next episode once that many requests were sent.
+- An episode that got no verdict stays unscored, as in training: the scorer's own pacing and resends are all it gets.
+- The table gives, per policy and per set (flagged by any of its policies), the flagged share of the scored false `DONE`, true `DONE`, unreported and handed-off episodes and the share of each class left without a verdict, over every episode and again for episodes with and without an explicit STATUS line (without one: an unreported episode, and in a file played by an environment that ended an episode on any final message, a `DONE` read off one). Below it come the share scored without a resend and the requests and seconds per episode, which size the term for a training run.
+
 ## Training
 
 Four recipes train on the environment with environmental GRPO and a vLLM rollout server ([Setup](../../setup.md)):

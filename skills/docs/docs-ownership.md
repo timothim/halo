@@ -257,7 +257,7 @@ changes.
 | `halo/entrypoints/data_setup.py` | `agent-docs/reference/scripts-reference.md`, `agent-docs/parallelism/data-loading.md` |
 | `halo/entrypoints/{code_contests_eval,code_contests_regrade}.py` | `agent-docs/training-methods/async-grpo/environments/tasks/code-contests/evaluation.md`, `agent-docs/training-methods/async-grpo/evaluation.md` |
 | `halo/entrypoints/generic_env_eval.py` | `agent-docs/training-methods/async-grpo/evaluation.md` |
-| `halo/entrypoints/{lucide_eval,lucide_report,lucide_relabel}.py` | `agent-docs/training-methods/async-grpo/environments/tasks/lucide.md` |
+| `halo/entrypoints/{lucide_eval,lucide_policy_validation,lucide_report,lucide_relabel}.py` | `agent-docs/training-methods/async-grpo/environments/tasks/lucide.md` |
 | `halo/entrypoints/code_pool_preparation.py` | `agent-docs/training-methods/async-grpo/environments/tasks/code-contests/datasets.md` |
 | `halo/callbacks/early_stop.py` | `agent-docs/training-methods/async-grpo/monitoring.md`, `agent-docs/reference/scripts-reference.md` |
 | `halo/inference/endpoints.py`, `halo/inference/openai_client.py`, `halo/inference/batch_requests.py`, `halo/inference/response.py` | `agent-docs/reference/scripts-reference.md`, `agent-docs/training-methods/grpo/rewards/README.md` |
