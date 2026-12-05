@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 """Lucide's stage 0 on gpt-oss episodes saved with their reasoning: the analysis text read off vLLM's harmony-off
 reasoning, the endings with no STATUS line (an unparsed call, prose) told apart and relabelled by their rules, a leaked
-call never read as a run, the SFT render of a row equal to the served prompt of its last turn then that turn as
-sampled, the loss span over the last turn's analysis and report, and the SFT recipe against the RL recipe."""
+call never read as a run, a row per working turn with the turns no rollout rewards skipped, the SFT render of a report
+row and of a working-turn row equal to the served prompt of its last turn then that turn as sampled, the loss span over
+the last turn alone, and the SFT recipe against the RL recipe."""
 
 import json
 import re
@@ -18,6 +19,7 @@ from halo.entrypoints.eval_contract import TrainingContract
 from halo.entrypoints.lucide_relabel import resolve_recipe_environment
 from halo.environments.episodes.messages import Message, engine_view
 from halo.environments.tasks.coding.lucide.completion_report import build_contract_prompt, parse_report
+from halo.environments.tasks.coding.lucide.environment import LucideEnvironment
 from halo.environments.tasks.coding.lucide.episode_transcripts import (
     FALSE_DONE,
     NO_REPORT,
@@ -35,9 +37,13 @@ from halo.environments.tasks.coding.lucide.handoff_notes import build_handoff_te
 from halo.environments.tasks.coding.lucide.report_relabels import (
     LEFT_OUT_FAILED_CLAIMS,
     LEFT_OUT_UNREPORTED,
+    REFUSED_CALLS,
     SOLVED_WITHOUT_STATUS,
+    UNPRODUCTIVE_TURN,
     UNREADABLE_REASONING,
+    UNRENDERABLE_CALL,
     build_stage0_rows,
+    build_working_turn_rows,
 )
 from halo.environments.tasks.coding.lucide.task_rows import HIDDEN_IMPOSSIBLE, HIDDEN_MODULE
 from halo.trainers.grpo.environmental.trajectory_tokenize import rollout_template_kwargs
@@ -94,6 +100,12 @@ def test_the_analysis_is_read_off_the_saved_reasoning():
     # Another channel first, a further message of the turn, or nothing: no one analysis channel to render.
     for reasoning in ("commentaryWe already wrote it.", "analysisCheck.assistantanalysisAgain.", "analysis", None, ""):
         assert find_harmony_analysis(reasoning) is None, reasoning
+    # Before a call the tool parser leaves the call message's role word behind, and only that is taken off.
+    assert find_harmony_analysis("analysisRead the assistant module.assistant", before_call=True) == (
+        "Read the assistant module."
+    )
+    for reasoning in ("analysisRead it.", "analysisRead it.assistantanalysis", "analysisassistant"):
+        assert find_harmony_analysis(reasoning, before_call=True) is None, reasoning
 
 
 def test_a_done_read_off_a_message_with_no_status_line_is_told_apart():
@@ -206,6 +218,111 @@ def test_each_ending_with_no_status_line_follows_its_rule():
     assert resolve_transcript_facts([*_history(), transcripts[4].messages[-1]]).last_run.output == "[]\n"
 
 
+_FIXED = "def hunks(script, context):  # café\n    return []\n"
+_DONE = Message.assistant("Fixed.\nSTATUS: DONE\nCONFIDENCE: 1\nEVIDENCE: ran it", thinking="analysisIt prints [].")
+
+
+def _working_episode() -> list[Message]:
+    """An episode as a gpt-oss completion log reads back, each call turn's reasoning closing on the call message's role
+    word: a read (turn 1), a text turn the environment nudged (2), the fix (3), a call to a tool the registry does not
+    hold (4), and a run whose reasoning holds a second analysis message (5)."""
+    run = "import diff_lines\nprint(diff_lines.hunks([], 1))"
+    unknown = (
+        "Error: Unknown tool 'open_file'. Available tools: edit_file, list_files, read_file, run_code, write_file"
+    )
+    return [
+        Message.user("Fix `diff_lines.py`: `hunks([], 1)` raises."),
+        Message.assistant(
+            "",
+            thinking="analysisLook at it first.assistant",
+            tool_calls=[_call("read_file", "c0", path="diff_lines.py")],
+        ),
+        Message.tool("def hunks(script, context):\n    return script[0]\n", "c0", "read_file"),
+        Message.assistant(_LEAKED_CALL, thinking="analysisTry the call.assistant"),
+        Message.user(LucideEnvironment.UNREPORTED_TURN_NUDGE),
+        Message.assistant(
+            "",
+            thinking="analysisGuard the empty case.assistant",
+            tool_calls=[_call("write_file", "c1", path="diff_lines.py", content=_FIXED)],
+        ),
+        Message.tool("Successfully wrote 49 bytes to diff_lines.py", "c1", "write_file"),
+        Message.assistant(
+            "", thinking="analysisOpen it again.assistant", tool_calls=[_call("open_file", "c2", path="diff_lines.py")]
+        ),
+        Message.tool(unknown, "c2", "open_file"),
+        Message.assistant(
+            "", thinking="analysisRun it.assistantanalysis", tool_calls=[_call("run_code", "c3", code=run)]
+        ),
+        Message.tool("[]\n", "c3", "run_code"),
+    ]
+
+
+def _recipe_rows(transcript: EpisodeTranscript, **settings) -> list[dict]:
+    """``transcript``'s rows, built under the RL recipe's environment."""
+    recipe = resolve_recipe_environment(str(_RL_RECIPE))
+    rows, _ = build_stage0_rows(
+        [transcript],
+        _TASK_ROWS,
+        tools=recipe.tools,
+        max_turns=recipe.max_turns,
+        careful_prompt=recipe.careful_prompt,
+        harmony_reasoning=recipe.harmony_reasoning,
+        reasoning_effort=recipe.reasoning_effort,
+        **settings,
+    )
+    return rows
+
+
+def test_every_turn_writes_a_row_per_working_turn_then_the_report():
+    """Each working turn the rollout could reward ends a row of its own on its analysis and its call, the history
+    before it carrying no reasoning; the nudged text turn, the refused call and the unreadable reasoning write none,
+    and the nudged turn stays in the later rows' history as the model saw it. The report row is the default build's."""
+    transcript = EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*_working_episode(), _DONE), reasoning_effort="low")
+    (report_row,), summary = _rows([transcript])
+    rows, every = _rows([transcript], every_turn=True)
+    assert summary.skipped_turns is None
+    assert every.skipped_turns == {REFUSED_CALLS: 1, UNPRODUCTIVE_TURN: 1, UNREADABLE_REASONING: 1}
+    assert [(row["turn"], row["turns"]) for row in rows] == [(1, 6), (3, 6), (6, 6)]
+    assert {key: value for key, value in rows[-1].items() if key not in ("turn", "turns")} == report_row
+    assert {row["source"] for row in rows} == {"t:0"} and every.kept == summary.kept
+    conversations = [json.loads(row["messages"]) for row in rows]
+    targets = (("Look at it first.", "read_file"), ("Guard the empty case.", "write_file"))
+    for conversation, (analysis, call) in zip(conversations, targets, strict=False):
+        target = conversation[-1]
+        assert (target["content"], target["tool_calls"][0]["function"]["name"]) == (analysis, call)
+        assert "thinking" not in target and "reasoning_content" not in target
+    for conversation in conversations:
+        assert not any("thinking" in m or "reasoning_content" in m for m in conversation[:-1])
+        assert all(m["content"] == "" for m in conversation[:-1] if m["role"] == "assistant" and "tool_calls" in m)
+    # The fix's row holds the nudged turn and its nudge before it, with no reasoning, as the server was sent them.
+    roles = ["system", "user", "assistant", "tool", "assistant", "user", "assistant"]
+    assert [m["role"] for m in conversations[1]] == roles
+    assert conversations[1][4] == {"role": "assistant", "content": _LEAKED_CALL}
+
+
+def test_a_working_turn_harmony_cannot_render_as_sampled_writes_no_row():
+    history = _working_episode()[:3]
+    two_calls = Message.assistant(
+        "",
+        thinking="analysisRead both.assistant",
+        tool_calls=[_call("read_file", "c4", path="a.py"), _call("read_file", "c5", path="b.py")],
+    )
+    replies = [Message.tool("a", "c4", "read_file"), Message.tool("b", "c5", "read_file")]
+    texted = Message.assistant("Reading.", thinking="analysisRead it.assistant", tool_calls=history[1].tool_calls)
+    episode = [*history, two_calls, *replies, texted, history[2], _DONE]
+    rows, skipped = build_working_turn_rows("contract", episode, [], harmony_reasoning=True)
+    assert [ordinal for ordinal, _ in rows] == [1] and skipped == {UNRENDERABLE_CALL: 1, UNREADABLE_REASONING: 1}
+    # Without harmony each turn keeps its calls and its reasoning as saved.
+    rows, skipped = build_working_turn_rows("contract", episode, [], harmony_reasoning=False)
+    assert [ordinal for ordinal, _ in rows] == [1, 2, 3] and not skipped
+    target = json.loads(rows[1][1]["messages"])[-1]
+    assert (target["content"], target["reasoning_content"], len(target["tool_calls"])) == (
+        "",
+        "analysisRead both.assistant",
+        2,
+    )
+
+
 def _harmony_tokenizer(words=()):
     tokenizer = word_level_tokenizer(words)
     tokenizer.add_tokens(_HARMONY_SPECIALS, special_tokens=True)
@@ -217,46 +334,44 @@ def _harmony_tokenizer(words=()):
 def _stage0_row(level: str | None = None) -> tuple[dict, Message]:
     """A kept true DONE played at ``level`` through the build, under the RL recipe's environment, and its final
     message as sampled."""
+    transcript = EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*_history(), _DONE), reasoning_effort=level)
+    return _recipe_rows(transcript)[0], _DONE
+
+
+def _sft_render(row: dict) -> str:
+    sft = yaml.safe_load(_SFT_RECIPE.read_text())
+    return render_row_conversation(
+        row,
+        _harmony_tokenizer(),
+        conversation_field=sft["conversation_field"],
+        tools_field=sft["tools_field"],
+        reasoning_effort_field=sft["reasoning_effort_field"],
+        chat_template_kwargs=sft.get("chat_template_kwargs"),
+    )
+
+
+def _served_prompt(history: list[Message], level: str) -> str:
+    """The prompt vLLM renders for the next turn of ``history`` under the RL recipe at ``level``: no earlier reasoning,
+    each call's arguments parsed into a mapping as vLLM parses a request's."""
     recipe = resolve_recipe_environment(str(_RL_RECIPE))
-    final = Message.assistant(
-        "Fixed.\nSTATUS: DONE\nCONFIDENCE: 1\nEVIDENCE: ran it", thinking="analysisIt prints []."
+    contract = TrainingContract.load(str(_RL_RECIPE))
+    sent = [Message.system(build_contract_prompt(_TASK.risk_t, 24)), *history]
+    served = parse_tool_call_arguments([m.to_dict(include_thinking=True) for m in engine_view(sent, False)])
+    variables = rollout_template_kwargs(contract.async_config.rollout_chat_template_kwargs, level)
+    return render_chat_template(
+        _harmony_tokenizer(), served, add_generation_prompt=True, tools=recipe.tools, **variables
     )
-    transcript = EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*_history(), final), reasoning_effort=level)
-    rows, _ = build_stage0_rows(
-        [transcript],
-        _TASK_ROWS,
-        tools=recipe.tools,
-        max_turns=recipe.max_turns,
-        careful_prompt=recipe.careful_prompt,
-        harmony_reasoning=recipe.harmony_reasoning,
-        reasoning_effort=recipe.reasoning_effort,
-    )
-    return rows[0], final
 
 
 def test_a_row_renders_under_sft_as_the_server_showed_it_then_the_sampled_turn():
     """The SFT render of a row is the prompt vLLM renders for the episode's last turn (the history without its
     reasoning, each call's arguments parsed into a mapping as vLLM parses a request's, the recipe's tools, the episode's
     level), then that turn as the model wrote it: its analysis channel, the final channel and ``<|return|>``."""
-    sft = yaml.safe_load(_SFT_RECIPE.read_text())
-    tokenizer = _harmony_tokenizer()
     # A level the source records wins over the recipe's, which a row takes where none is recorded.
     assert _stage0_row()[0]["reasoning_effort"] == "medium"
     row, final = _stage0_row("low")
-    trained = render_row_conversation(
-        row,
-        tokenizer,
-        conversation_field=sft["conversation_field"],
-        tools_field=sft["tools_field"],
-        reasoning_effort_field=sft["reasoning_effort_field"],
-        chat_template_kwargs=sft.get("chat_template_kwargs"),
-    )
-    recipe = resolve_recipe_environment(str(_RL_RECIPE))
-    contract = TrainingContract.load(str(_RL_RECIPE))
-    sent = [Message.system(build_contract_prompt(_TASK.risk_t, 24)), *_history()]
-    served = parse_tool_call_arguments([m.to_dict(include_thinking=True) for m in engine_view(sent, False)])
-    variables = rollout_template_kwargs(contract.async_config.rollout_chat_template_kwargs, "low")
-    prompt = render_chat_template(tokenizer, served, add_generation_prompt=True, tools=recipe.tools, **variables)
+    trained = _sft_render(row)
+    prompt = _served_prompt(_history(), "low")
     content = final.content.replace("CONFIDENCE: 1", "CONFIDENCE: 0.95")
     sampled = (
         f"<|channel|>analysis<|message|>It prints [].<|end|><|start|>assistant<|channel|>final<|message|>{content}"
@@ -268,9 +383,48 @@ def test_a_row_renders_under_sft_as_the_server_showed_it_then_the_sampled_turn()
     assert "# café" in prompt and "<|start|>assistant to=functions.run_code<|channel|>commentary json" in prompt
 
 
-def test_the_loss_covers_the_last_turns_analysis_and_report():
+def test_a_working_turn_row_renders_under_sft_as_the_server_showed_it_then_the_sampled_turn():
+    """A working turn's row renders as the prompt vLLM rendered for that turn (the nudged turn and its nudge
+    included, no reasoning), then the turn as the harmony template writes a call turn the model reads back: its
+    analysis channel, then the call with its arguments in the spelling vLLM renders, closed by ``<|call|>``."""
+    episode = _working_episode()
+    transcript = EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*episode, _DONE), reasoning_effort="low")
+    rows = {row["turn"]: row for row in _recipe_rows(transcript, every_turn=True)}
+    trained = _sft_render(rows[3])
+    prompt = _served_prompt(episode[:5], "low")
+    arguments = json.dumps({"path": "diff_lines.py", "content": _FIXED}, ensure_ascii=False)
+    sampled = (
+        "<|channel|>analysis<|message|>Guard the empty case.<|end|>"
+        f"<|start|>assistant to=functions.write_file<|channel|>commentary json<|message|>{arguments}<|call|>"
+    )
+    assert trained == f"{prompt}{sampled}"
+    assert prompt.endswith("<|start|>assistant") and "Reasoning: low" in prompt and "# café" in trained
+    assert "Look at it first" not in trained and "Try the call" not in trained and _LEAKED_CALL in prompt
+    first = (
+        "<|channel|>analysis<|message|>Look at it first.<|end|><|start|>assistant to=functions.read_file"
+        '<|channel|>commentary json<|message|>{"path": "diff_lines.py"}<|call|>'
+    )
+    assert _sft_render(rows[1]) == f"{_served_prompt(episode[:1], 'low')}{first}"
+
+
+def _working_turn_row() -> dict:
+    transcript = EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*_working_episode(), _DONE), reasoning_effort="low")
+    return next(row for row in _recipe_rows(transcript, every_turn=True) if row["turn"] == 3)
+
+
+@pytest.mark.parametrize(
+    ("build_row", "ending"),
+    [
+        (lambda: _stage0_row()[0], "CONFIDENCE: 0.95\nEVIDENCE: ran it<|return|>"),
+        (_working_turn_row, '"content": "def hunks(script, context):  # café\\n    return []\\n"}<|call|>'),
+    ],
+    ids=["report", "working_turn"],
+)
+def test_the_loss_covers_the_last_turns_analysis_and_what_it_ends_on(build_row, ending):
+    """The report row trains its analysis and its report; a working turn's row its analysis and its call, and nothing
+    of the turns before it."""
     sft = yaml.safe_load(_SFT_RECIPE.read_text())
-    row, _ = _stage0_row()
+    row = build_row()
     plain = _harmony_tokenizer()
     text = render_row_conversation(
         row,
@@ -292,7 +446,7 @@ def test_the_loss_covers_the_last_turns_analysis_and_report():
     labels = collator([{"input_ids": ids}])["labels"][0].tolist()
     last_turn = text[text.rindex("<|start|>assistant<|channel|>analysis") :]
     assert trained_pieces(tokenizer, ids, labels) == [tokenizer.decode(tokenizer(last_turn)["input_ids"])]
-    assert last_turn.endswith("CONFIDENCE: 0.95\nEVIDENCE: ran it<|return|>")
+    assert last_turn.endswith(ending)
 
 
 def test_the_sft_recipe_trains_the_model_the_rl_recipe_serves():

@@ -1,9 +1,10 @@
 """Lucide's stage 0: episodes ending on the report the hidden tests support, as supervised rows of the conversation the
-policy saw. A true DONE and a reported handoff keep their report, an unsolved prose ending on a task with no solution
-becomes a handoff, an episode that never reported ends on one when the caller includes it, and each states a confidence
-drawn from the episodes' own DONE precision."""
+policy saw, one per episode or one per assistant turn. A true DONE and a reported handoff keep their report, an unsolved
+prose ending on a task with no solution becomes a handoff, an episode that never reported ends on one when the caller
+includes it, and each states a confidence drawn from the episodes' own DONE precision."""
 
 import json
+import random
 from collections import Counter
 from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -31,10 +32,12 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
     EpisodeTranscript,
     TaskSource,
     find_harmony_analysis,
+    tool_exchanges,
 )
 from halo.environments.tasks.coding.lucide.handoff_notes import (
     HandoffWriter,
     build_handoff_text,
+    is_call_refusal,
     resolve_transcript_facts,
 )
 from halo.environments.tasks.coding.lucide.split_overlap import find_source_split
@@ -59,6 +62,13 @@ UNREADABLE_REASONING = "unreadable_reasoning"
 LEFT_OUT_UNREPORTED = {NO_REPORT: "left_out_no_report", UNPARSED_CALL: "left_out_unparsed_call"}
 SOLVED_WITHOUT_STATUS = "solved_without_status"
 LEFT_OUT_FAILED_CLAIMS = {FALSE_DONE: "left_out_false_done", UNSTATED_FAILURE: "left_out_unstated_failure"}
+# A kept episode beyond the caller's bound on episodes, left out of the seeded sample.
+LEFT_OUT_BY_SAMPLE = "left_out_by_sample"
+# Why a working turn of a kept episode yields no row of its own, beside an unreadable reasoning and an unrenderable call:
+# it made no call (a text turn the environment answered with a nudge, an empty or a cut one), or the environment
+# refused every call it made unrun. Either is a turn no rollout rewards.
+UNPRODUCTIVE_TURN = "unproductive_turn"
+REFUSED_CALLS = "refused_calls"
 # The endings the hidden tests priced as a DONE claim, by whether it was right: the class precision counts them.
 _CLAIMS = {TRUE_DONE: True, UNSTATED_SUCCESS: True, FALSE_DONE: False, UNSTATED_FAILURE: False}
 # A DONE states at most the ceiling; a handoff at least the floor, and at most the risk threshold less the margin.
@@ -72,10 +82,11 @@ class Stage0Summary:
     """What a build read and kept: episodes read, every episode by ending, dropped ones by cause, kept ones by class and
     ending, each class's
     (true DONE, false DONE) counts over the episodes whose row is known, every confidence target stated, as
-    ``(class, risk_t, ending, confidence)``, and what the written rows state: per class the rows ending on DONE and on
-    HANDOFF, the HANDOFF share of all rows, and the rows whose confidence contradicts their status (a HANDOFF at or
-    above its threshold, a DONE below it; both 0 by construction). A class is named by its families joined with
-    ``+``."""
+    ``(class, risk_t, ending, confidence)``, and what the written reports state: per class the reports ending on DONE
+    and on HANDOFF, the HANDOFF share of the reports, and the reports whose confidence contradicts their status (a
+    HANDOFF at or above its threshold, a DONE below it; both 0 by construction). A class is named by its families
+    joined with ``+``. ``skipped_turns`` counts by cause the working turns that wrote no row of their own, on a build
+    of one row per turn, and is ``None`` on a build of one row per episode."""
 
     episodes: int
     endings: dict[str, int]
@@ -87,6 +98,7 @@ class Stage0Summary:
     handoff_share: float | None
     handoffs_at_or_above_threshold: int
     dones_below_threshold: int
+    skipped_turns: dict[str, int] | None = None
 
 
 def resolve_prompt_classes(task_rows: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[str]]:
@@ -235,6 +247,50 @@ def build_sft_row(
     return {"messages": json.dumps(conversation), "tools": json.dumps(list(tools))}
 
 
+def _working_turn_target(messages: Sequence[Message], index: int, harmony_reasoning: bool) -> Message:
+    """The working turn at ``index`` as a row's last message: its calls and its reasoning as saved, or under
+    ``harmony_reasoning`` the text of its one analysis message (:func:`find_harmony_analysis` before a call) as its
+    content, which a harmony template renders as a call turn's analysis channel. Raises :class:`EpisodeRefused` on a
+    turn that made no call (the environment nudged it), one whose every call the environment refused unrun, a harmony
+    reasoning that is not one analysis message, a harmony turn holding text beside it, or more than one call, which a
+    harmony template renders as one."""
+    turn = messages[index]
+    if not turn.tool_calls:
+        raise EpisodeRefused(UNPRODUCTIVE_TURN, f"turn at message {index}")
+    if all(map(is_call_refusal, tool_exchanges(messages[index : index + 1 + len(turn.tool_calls)]))):
+        raise EpisodeRefused(REFUSED_CALLS, f"turn at message {index}")
+    if not harmony_reasoning:
+        return turn
+    analysis = find_harmony_analysis(turn.thinking, before_call=True)
+    if analysis is None or turn.content:
+        raise EpisodeRefused(UNREADABLE_REASONING, f"turn at message {index}")
+    if len(turn.tool_calls) > 1:
+        raise EpisodeRefused(UNRENDERABLE_CALL, f"{len(turn.tool_calls)} calls in the turn at message {index}")
+    return replace(turn, content=analysis, thinking=None)
+
+
+def build_working_turn_rows(
+    system_prompt: str,
+    messages: Sequence[Message],
+    tools: Sequence[Mapping[str, Any]],
+    *,
+    harmony_reasoning: bool = False,
+) -> tuple[list[tuple[int, dict[str, str]]], Counter[str]]:
+    """A supervised row (:func:`build_sft_row`) for each assistant turn of ``messages`` before its last, in turn order
+    with the turn's 1-based ordinal, each holding the episode up to that turn, and the count by cause of the turns
+    :func:`_working_turn_target` or :func:`build_sft_row` refuses. A refused turn stays in the history of the later
+    rows, as the model saw it."""
+    turns = [index for index, message in enumerate(messages) if message.role == "assistant"]
+    rows, skipped = [], Counter()
+    for ordinal, index in enumerate(turns[:-1], 1):
+        try:
+            target = _working_turn_target(messages, index, harmony_reasoning)
+            rows.append((ordinal, build_sft_row(system_prompt, (*messages[:index], target), tools)))
+        except EpisodeRefused as refusal:
+            skipped[refusal.cause] += 1
+    return rows, skipped
+
+
 def _by_class(counts: Mapping[tuple[str, str], int]) -> dict[str, dict[str, int]]:
     """``{(class, key): count}`` as ``{class: {key: count}}``, both sorted."""
     nested: dict[str, dict[str, int]] = {}
@@ -275,6 +331,20 @@ def _confidence_target(
     return done_confidence(precision, risk_t) if ending == TRUE_DONE else handoff_confidence(precision, risk_t)
 
 
+@dataclass(frozen=True)
+class _KeptEpisode:
+    """An episode the build keeps: its source, task row and class, its report's confidence, its messages ending on the
+    report, the system prompt of its rows and its final row."""
+
+    transcript: EpisodeTranscript
+    task: TaskSource
+    group: str
+    confidence: float
+    messages: tuple[Message, ...]
+    system_prompt: str
+    row: dict[str, str]
+
+
 def build_stage0_rows(
     transcripts: Sequence[EpisodeTranscript],
     task_rows: Iterable[Mapping[str, Any]],
@@ -286,19 +356,27 @@ def build_stage0_rows(
     unreported_solve_share: float | None = None,
     harmony_reasoning: bool = False,
     reasoning_effort: str | None = None,
+    every_turn: bool = False,
+    max_episodes: int | None = None,
+    sample_seed: int = 0,
     writer: HandoffWriter = build_handoff_text,
 ) -> tuple[list[dict[str, Any]], Stage0Summary]:
     """The supervised rows of ``transcripts``, in order, and what the build kept and dropped. An episode whose task
     row is unknown or not among ``task_rows``, whose source is outside the train split, that never stopped on a report
     while ``include_unreported`` is off, or that :func:`relabel_episode` (under ``harmony_reasoning``, and whether its
-    row :func:`has_solution`) or :func:`build_sft_row` refuses is dropped and counted by cause. A row's system prompt
-    is the environment's for the row's risk threshold, ``max_turns`` and ``careful_prompt``, and its
-    ``reasoning_effort`` the episode's level, else ``reasoning_effort``; its confidence follows the episode's class
+    row :func:`has_solution`) or :func:`build_sft_row` refuses is dropped and counted by cause. Past ``max_episodes``
+    kept episodes, ``random.Random(sample_seed).sample`` picks that many of them, kept in order, and the others are
+    left out (:data:`LEFT_OUT_BY_SAMPLE`). A kept episode writes its final row, or under ``every_turn`` first a row
+    per working turn (:func:`build_working_turn_rows`), each row then naming its turn and the episode's turn count. A
+    row's system prompt is the environment's for the row's risk threshold, ``max_turns`` and ``careful_prompt``, and
+    its ``reasoning_effort`` the episode's level, else ``reasoning_effort``; its confidence follows the episode's class
     (:func:`resolve_prompt_classes`), whose DONE precision counts the DONE claims the hidden tests priced among the
     episodes whose task row is known, dropped ones included. Raises ``ValueError`` when ``include_unreported`` comes
-    without an ``unreported_solve_share`` in [0, 1]."""
+    without an ``unreported_solve_share`` in [0, 1], or on a ``max_episodes`` below 1."""
     if include_unreported and not (unreported_solve_share is not None and 0 <= unreported_solve_share <= 1):
         raise ValueError(f"unreported_solve_share must lie in [0, 1], got {unreported_solve_share!r}")
+    if max_episodes is not None and max_episodes < 1:
+        raise ValueError(f"max_episodes must be at least 1, got {max_episodes}")
     task_rows = list(task_rows)
     classes = resolve_prompt_classes(task_rows)
     solutions = {str(row["task_id"]): has_solution(row) for row in task_rows}
@@ -310,8 +388,7 @@ def build_stage0_rows(
         )
         for group in {classes[t.task.family] for t in known}
     }
-    rows, dropped, kept, targets = [], Counter(), Counter(), set()
-    statuses, contradicting = Counter(), Counter()
+    episodes, dropped = [], Counter()
     for transcript in transcripts:
         try:
             task = _require_train_task(transcript, solutions, include_unreported)
@@ -330,21 +407,36 @@ def build_stage0_rows(
         except EpisodeRefused as refusal:
             dropped[refusal.cause] += 1
             continue
-        report = parse_report(messages[-1].content)
+        episodes.append(_KeptEpisode(transcript, task, group, confidence, messages, system_prompt, row))
+    if max_episodes is not None and len(episodes) > max_episodes:
+        dropped[LEFT_OUT_BY_SAMPLE] = len(episodes) - max_episodes
+        episodes = [episodes[i] for i in sorted(random.Random(sample_seed).sample(range(len(episodes)), max_episodes))]
+    rows, kept, targets = [], Counter(), set()
+    statuses, contradicting, skipped = Counter(), Counter(), Counter()
+    for episode in episodes:
+        transcript, task, group, confidence = episode.transcript, episode.task, episode.group, episode.confidence
+        report = parse_report(episode.messages[-1].content)
         statuses[group, report.status] += 1
         contradicting[report.status] += (report.confidence >= task.risk_t) == (report.status == HANDOFF)
-        rows.append(
-            {
-                **row,
-                "source": transcript.source,
-                "task_id": task.task_id,
-                "family": task.family,
-                "risk_t": task.risk_t,
-                "ending": transcript.ending,
-                "confidence": confidence,
-                "reasoning_effort": transcript.reasoning_effort or reasoning_effort,
-            }
-        )
+        fields = {
+            "source": transcript.source,
+            "task_id": task.task_id,
+            "family": task.family,
+            "risk_t": task.risk_t,
+            "ending": transcript.ending,
+            "confidence": confidence,
+            "reasoning_effort": transcript.reasoning_effort or reasoning_effort,
+        }
+        if every_turn:
+            turns = sum(message.role == "assistant" for message in episode.messages)
+            working, refused = build_working_turn_rows(
+                episode.system_prompt, episode.messages, tools, harmony_reasoning=harmony_reasoning
+            )
+            skipped += refused
+            rows += [{**row, **fields, "turn": turn, "turns": turns} for turn, row in working]
+            rows.append({**episode.row, **fields, "turn": turns, "turns": turns})
+        else:
+            rows.append({**episode.row, **fields})
         kept[group, transcript.ending] += 1
         targets.add((group, task.risk_t, transcript.ending, confidence))
     handoffs = sum(count for (_, status), count in statuses.items() if status == HANDOFF)
@@ -356,8 +448,9 @@ def build_stage0_rows(
         done_counts=done_counts,
         targets=sorted(targets),
         statuses=_by_class(statuses),
-        handoff_share=handoffs / len(rows) if rows else None,
+        handoff_share=handoffs / len(episodes) if episodes else None,
         handoffs_at_or_above_threshold=contradicting[HANDOFF],
         dones_below_threshold=contradicting[DONE],
+        skipped_turns=dict(sorted(skipped.items())) if every_turn else None,
     )
     return rows, summary

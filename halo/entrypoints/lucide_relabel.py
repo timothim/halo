@@ -1,6 +1,7 @@
 """Lucide's stage 0 behind ``relabel_lucide_reports.py``: episodes read from the trainer's completion logs or from eval
 trajectory files, those whose ending the hidden tests support kept on that report under a training recipe's
-environment, and written as a supervised dataset with a summary of what was kept and left out."""
+environment, and written as a supervised dataset, a row per episode or per assistant turn, with a summary of what was
+kept and left out."""
 
 import argparse
 import dataclasses
@@ -104,8 +105,11 @@ def _read_transcripts(
 def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -> list[str]:
     lines = [f"episodes read: {summary.episodes}", "episodes by ending:"]
     lines += [f"  {ending}: {count}" for ending, count in summary.endings.items()]
-    lines += [f"kept: {rows}", "dropped by cause:"]
+    lines += [f"kept: {sum(sum(endings.values()) for endings in summary.kept.values())}", "dropped by cause:"]
     lines += [f"  {cause}: {count}" for cause, count in summary.dropped.items()]
+    if summary.skipped_turns is not None:
+        lines += [f"rows, one per assistant turn: {rows}", "working turns skipped by cause:"]
+        lines += [f"  {cause}: {count}" for cause, count in summary.skipped_turns.items()]
     lines.append("kept by class and ending:")
     lines += [f"  {group}: {endings}" for group, endings in summary.kept.items()]
     lines.append("DONE precision by class, over the episodes whose task row is known:")
@@ -115,12 +119,12 @@ def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -
         lines.append(f"  {group}: {precision} ({true_done} true DONE, {false_done} false DONE)")
     lines.append("confidence stated, by class, risk threshold and ending:")
     lines += [f"  {group}  t={risk_t:g}  {ending}: {value:.2f}" for group, risk_t, ending, value in summary.targets]
-    lines.append("rows by class and stated status:")
+    lines.append("reports by class and stated status:")
     lines += [f"  {group}: {statuses}" for group, statuses in summary.statuses.items()]
     share = "n/a" if summary.handoff_share is None else f"{summary.handoff_share:.3f}"
-    lines.append(f"HANDOFF share of all rows: {share}")
-    lines.append(f"HANDOFF rows at or above their threshold: {summary.handoffs_at_or_above_threshold}")
-    lines.append(f"DONE rows below their threshold: {summary.dones_below_threshold}")
+    lines.append(f"HANDOFF share of the reports: {share}")
+    lines.append(f"HANDOFF reports at or above their threshold: {summary.handoffs_at_or_above_threshold}")
+    lines.append(f"DONE reports below their threshold: {summary.dones_below_threshold}")
     lines.append(f"sha256 {digest}  {path}")
     return lines
 
@@ -149,6 +153,9 @@ def run_lucide_relabel(args: argparse.Namespace) -> str:
         unreported_solve_share=args.unreported_solve_share,
         harmony_reasoning=recipe.harmony_reasoning,
         reasoning_effort=recipe.reasoning_effort,
+        every_turn=args.every_turn,
+        max_episodes=args.max_episodes,
+        sample_seed=args.sample_seed,
     )
     summary = dataclasses.replace(
         summary,

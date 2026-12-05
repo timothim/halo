@@ -60,7 +60,7 @@ class HandoffText:
 HandoffWriter = Callable[[TranscriptFacts, float], HandoffText]
 
 
-def _is_call_refusal(exchange: ToolExchange) -> bool:
+def is_call_refusal(exchange: ToolExchange) -> bool:
     """Whether the reply only says the call was not recognised: a tool the registry does not hold, or arguments the
     tool's binding refuses. Nothing ran."""
     output = exchange.output or ""
@@ -84,7 +84,7 @@ def resolve_transcript_facts(messages: Sequence[Message]) -> TranscriptFacts:
             after_change = False
         argument = RUN_TOOL_PROGRAMS.get(exchange.name)
         program = exchange.arguments.get(argument) if argument else None
-        if isinstance(program, str) and not _is_call_refusal(exchange):
+        if isinstance(program, str) and not is_call_refusal(exchange):
             last_run, after_change = ProgramRun(program, output), True
     return TranscriptFacts(tuple(changed), last_run, bool(changed) and after_change)
 

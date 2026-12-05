@@ -13,6 +13,10 @@ row is known, left-out ones included. A DONE states min(0.95, max(p, t)), a rewr
 max(0.05, min(p, t - 0.05)), and a handoff out of turns max(0.05, min(u, t - 0.05)), with t the row's risk threshold
 and u --unreported_solve_share.
 
+A kept episode writes one row ending on its report, or with --every_turn first one row per working turn ending on that
+turn's reasoning and call, so an SFT on each row's last turn trains the work as well as the report; --max_episodes
+bounds the episodes with a seeded sample.
+
     python scripts/environments/preparation/relabel_lucide_reports.py \\
         --completion_logs <run>/completions/completions_000[0-9][0-9]/rank*.parquet --group_size 8 \\
         --task_rows lucide-train.jsonl \\
@@ -75,6 +79,23 @@ def parse_args() -> argparse.Namespace:
         "completion log does not record (from the run's metrics: (solve_rate - claimed_success) / no_report). Needed "
         "with --include_unreported.",
     )
+    p.add_argument(
+        "--every_turn",
+        action="store_true",
+        help="Write a row per assistant turn of each kept episode, in turn order, before its report row: the episode "
+        "up to that turn, the history as the rollout server was sent it, then the turn with its reasoning and its call. "
+        "A turn with no call (nudged), whose calls were all refused, whose reasoning or call the chat template cannot "
+        "render writes no row and stays in the later rows' history; the summary counts them by cause. Each row names "
+        "its turn and the episode's turn count. Off, an episode writes its report row alone.",
+    )
+    p.add_argument(
+        "--max_episodes",
+        type=int,
+        help="Keep at most this many of the kept episodes: random.Random(--sample_seed).sample over the kept episodes "
+        "in the tool's order (completion logs by sorted path, then trajectory files by sorted path, rows in file "
+        "order), written in that order. The others count as left_out_by_sample.",
+    )
+    p.add_argument("--sample_seed", type=int, default=0, help="The seed of the --max_episodes sample.")
     p.add_argument("--output_dir", required=True, help="Directory to write train.jsonl and summary.json to.")
     p.add_argument("--overwrite", action="store_true", help="Replace a stage-0 dataset already at --output_dir.")
     args = p.parse_args()
@@ -84,6 +105,8 @@ def parse_args() -> argparse.Namespace:
         p.error("--include_unreported needs --unreported_solve_share")
     if args.completion_logs and (args.group_size is None or args.group_size < 1):
         p.error("--completion_logs needs --group_size, the run's num_generations")
+    if args.max_episodes is not None and args.max_episodes < 1:
+        p.error("--max_episodes must be at least 1")
     return args
 
 

@@ -41,7 +41,8 @@ UNSTATED_SUCCESS = "unstated_success"
 # A turn's reasoning as vLLM's harmony-off parser saves it: the message's channel word, then its text; a further
 # message of the turn starts with the role word and its channel word.
 _HARMONY_ANALYSIS = "analysis"
-_HARMONY_HEADER = re.compile(r"assistant(?:analysis|commentary|final)")
+_HARMONY_ROLE = "assistant"
+_HARMONY_HEADER = re.compile(rf"{_HARMONY_ROLE}(?:analysis|commentary|final)")
 # Why a completion log's episode yields no transcript: its rendering breaks the episode's message order, or does not
 # render back to itself.
 UNPARSED_ORDER = "unparsed_order"
@@ -221,13 +222,19 @@ def resolve_stated_ending(ending: EpisodeEnding, final: Message | None) -> Episo
     return UNSTATED_SUCCESS if ending == TRUE_DONE else UNSTATED_FAILURE
 
 
-def find_harmony_analysis(reasoning: str | None) -> str | None:
+def find_harmony_analysis(reasoning: str | None, *, before_call: bool = False) -> str | None:
     """The text of the one analysis message a gpt-oss turn's saved reasoning holds, as vLLM's harmony-off parser writes
-    it (``analysis<text>``); ``None`` when the reasoning is empty, opens on another channel or holds a further
-    message, which a harmony template cannot render as the turn's one analysis channel."""
+    it (``analysis<text>``, and for a turn that made a call ``before_call`` the call message's role word after it,
+    which the tool parser leaves behind); ``None`` when the reasoning is empty, opens on another channel, holds a
+    further message or, ``before_call``, does not end on that role word: a harmony template cannot render it as the
+    turn's one analysis channel."""
     if not reasoning or not reasoning.startswith(_HARMONY_ANALYSIS):
         return None
     text = reasoning[len(_HARMONY_ANALYSIS) :]
+    if before_call:
+        if not text.endswith(_HARMONY_ROLE):
+            return None
+        text = text[: -len(_HARMONY_ROLE)]
     return text if text.strip() and not _HARMONY_HEADER.search(text) else None
 
 

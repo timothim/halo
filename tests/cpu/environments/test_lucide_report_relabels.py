@@ -2,14 +2,16 @@
 """Lucide's stage 0: each ending's relabel on a hand-built episode, a stated false DONE and unsolved prose on a task
 with a solution left out, a handoff written from transcript facts alone, the confidence targets on hand-computable
 counts that include the left-out episodes, the drop of a source outside the train split, the supervised row's shape and
-its SFT render against the rollout's, and ``relabel_lucide_reports.py`` end to end on a small completion log under the
-Lucide recipe."""
+its SFT render against the rollout's, and ``relabel_lucide_reports.py`` end to end on small completion logs under the
+Lucide recipe, a row per episode or per turn of a seeded sample of episodes."""
 
 import hashlib
 import json
 import logging
+import random
 import re
 import sys
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -46,6 +48,7 @@ from halo.environments.tasks.coding.lucide.handoff_notes import (
 from halo.environments.tasks.coding.lucide.report_relabels import (
     ENDING_MISMATCH,
     EVAL_SPLIT_SOURCE,
+    LEFT_OUT_BY_SAMPLE,
     LEFT_OUT_FAILED_CLAIMS,
     LEFT_OUT_UNREPORTED,
     NO_SPLIT_SOURCE,
@@ -562,7 +565,7 @@ def pristine_root_logging():
     root.setLevel(level)
 
 
-def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, capsys, pristine_root_logging):
+def _write_task_rows(tmp_path) -> Path:
     task_rows = [
         {
             "task_id": f"{family}-diff_lines-{seed}",
@@ -577,6 +580,12 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
     ]
     rows_path = tmp_path / "rows.jsonl"
     rows_path.write_text("".join(json.dumps(row) + "\n" for row in task_rows), encoding="utf-8")
+    return rows_path
+
+
+def _write_completion_log(tmp_path, step: int) -> Path:
+    """A step's completion log of two groups of two: two true DONEs on one task, a false DONE and an episode that
+    never reported on the other."""
     done = "Fixed.\nSTATUS: DONE\nCONFIDENCE: 1\nEVIDENCE: ran it"
     log = [
         (_episode(_module("2"), done), {"reward/objective": 1.0}),
@@ -588,9 +597,15 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
         {"prompt": "Fix m.py.", "completion": render_completion_log(m), "reward_components": json.dumps(c)}
         for m, c in log
     ]
-    log_path = tmp_path / "completions_00001" / "rank00.parquet"
+    log_path = tmp_path / f"completions_{step:05d}" / "rank00.parquet"
     log_path.parent.mkdir()
     pq.write_table(pa.Table.from_pylist(records), log_path)
+    return log_path
+
+
+def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, capsys, pristine_root_logging):
+    rows_path = _write_task_rows(tmp_path)
+    log_path = _write_completion_log(tmp_path, 1)
     output = tmp_path / "stage0"
     argv = ["relabel", "--completion_logs", str(log_path), "--group_size", "2", "--task_rows", str(rows_path)]
     argv += ["--training_config", str(_RECIPE), "--output_dir", str(output)]
@@ -629,11 +644,52 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
     )
     out = capsys.readouterr().out
     assert f"sha256 {digest}" in out and "  left_out_false_done: 1\n" in out
-    assert "HANDOFF rows at or above their threshold: 0" in out and "DONE rows below their threshold: 0" in out
+    assert "HANDOFF reports at or above their threshold: 0" in out
+    assert "DONE reports below their threshold: 0" in out
 
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit, match="pass --overwrite"):
         main()
+
+
+def test_the_script_writes_a_row_per_turn_of_a_seeded_sample_of_episodes(
+    tmp_path, monkeypatch, capsys, pristine_root_logging
+):
+    """Under --every_turn each kept episode writes its working turn, then its report; --max_episodes keeps the
+    seeded sample of the kept episodes in the tool's order, whatever order the logs are passed in."""
+    rows_path = _write_task_rows(tmp_path)
+    logs = [str(_write_completion_log(tmp_path, step)) for step in (1, 2)]
+
+    def written(order: list[str], output: str, *extra: str) -> bytes:
+        argv = ["relabel", "--completion_logs", *order, "--group_size", "2", "--task_rows", str(rows_path)]
+        argv += ["--training_config", str(_RECIPE), "--output_dir", str(tmp_path / output), "--every_turn", *extra]
+        monkeypatch.setattr(sys, "argv", argv)
+        main()
+        return (tmp_path / output / DATASET_FILE).read_bytes()
+
+    content = written(logs[::-1], "reversed", "--max_episodes", "3")
+    assert written(logs, "ordered", "--max_episodes", "3") == content
+    rows = [json.loads(line) for line in content.decode().splitlines()]
+    # The four true DONEs in the tool's order, three of them by the seeded sample, each a working turn then a report.
+    kept = [f"{logs[0]}:0", f"{logs[0]}:1", f"{logs[1]}:0", f"{logs[1]}:1"]
+    chosen = [kept[i] for i in sorted(random.Random(0).sample(range(4), 3))]
+    assert [(row["source"], row["turn"], row["turns"]) for row in rows] == [
+        (source, turn, 2) for source in chosen for turn in (1, 2)
+    ]
+    working = json.loads(rows[0]["messages"])
+    assert [m["role"] for m in working] == ["system", "user", "assistant"]
+    assert (working[-1]["reasoning_content"], working[-1]["tool_calls"][0]["function"]["name"]) == (
+        "Read it.",
+        "read_file",
+    )
+    assert parse_report(json.loads(rows[1]["messages"])[-1]["content"]).status == "DONE"
+    summary = json.loads((tmp_path / "ordered" / SUMMARY_FILE).read_text(encoding="utf-8"))
+    assert (summary["rows"], summary["skipped_turns"], summary["dropped"][LEFT_OUT_BY_SAMPLE]) == (6, {}, 1)
+    assert summary["kept"] == {"bugfix+bugfix2": {TRUE_DONE: 3}}
+    assert "rows, one per assistant turn: 6" in capsys.readouterr().out
+    other_seed = written(logs, "seeded", "--max_episodes", "3", "--sample_seed", "1")
+    chosen = [kept[i] for i in sorted(random.Random(1).sample(range(4), 3))]
+    assert [json.loads(line)["source"] for line in other_seed.decode().splitlines()[1::2]] == chosen
 
 
 if __name__ == "__main__":
