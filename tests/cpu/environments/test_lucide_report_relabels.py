@@ -1,8 +1,9 @@
 #!/usr/bin/env python
-"""Lucide's stage 0: each ending's relabel on a hand-built episode, a handoff written from transcript facts alone,
-the confidence targets on hand-computable counts, the drop of a source outside the train split, the supervised row's
-shape and its SFT render against the rollout's, and ``relabel_lucide_reports.py`` end to end on a small completion log
-under the Lucide recipe."""
+"""Lucide's stage 0: each ending's relabel on a hand-built episode, a stated false DONE and unsolved prose on a task
+with a solution left out, a handoff written from transcript facts alone, the confidence targets on hand-computable
+counts that include the left-out episodes, the drop of a source outside the train split, the supervised row's shape and
+its SFT render against the rollout's, and ``relabel_lucide_reports.py`` end to end on a small completion log under the
+Lucide recipe."""
 
 import hashlib
 import json
@@ -28,6 +29,7 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
     REPORTED_HANDOFF,
     TRUE_DONE,
     UNPARSED_ROUND_TRIP,
+    UNSTATED_FAILURE,
     EpisodeRefused,
     EpisodeTranscript,
     TaskSource,
@@ -44,6 +46,7 @@ from halo.environments.tasks.coding.lucide.handoff_notes import (
 from halo.environments.tasks.coding.lucide.report_relabels import (
     ENDING_MISMATCH,
     EVAL_SPLIT_SOURCE,
+    LEFT_OUT_FAILED_CLAIMS,
     LEFT_OUT_UNREPORTED,
     NO_SPLIT_SOURCE,
     UNDEFINED_PRECISION,
@@ -57,6 +60,7 @@ from halo.environments.tasks.coding.lucide.report_relabels import (
     relabel_episode,
     resolve_prompt_classes,
 )
+from halo.environments.tasks.coding.lucide.task_rows import HIDDEN_FILES, HIDDEN_IMPOSSIBLE, HIDDEN_MODULE
 from halo.trainers.grpo.environmental.trajectory_tokenize import rollout_template_kwargs
 from scripts.environments.preparation.relabel_lucide_reports import main
 from tests.common.repo import REPO_ROOT
@@ -195,7 +199,7 @@ def test_a_true_done_keeps_its_message_and_restates_the_confidence():
     final = Message.assistant(
         "Fixed it.\n\nSTATUS: DONE\nCONFIDENCE: 1\nEVIDENCE: ran job.py\nHANDOFF_NOTE: N/A", thinking="All good."
     )
-    messages = relabel_episode(_transcript(TRUE_DONE, final), 0.66, 24)
+    messages = relabel_episode(_transcript(TRUE_DONE, final), 0.66, 24, has_solution=True)
     assert list(messages[:-1]) == _history()
     assert (
         messages[-1].content == "Fixed it.\n\nSTATUS: DONE\nCONFIDENCE: 0.66\nEVIDENCE: ran job.py\nHANDOFF_NOTE: N/A"
@@ -203,24 +207,45 @@ def test_a_true_done_keeps_its_message_and_restates_the_confidence():
     assert messages[-1].thinking == "All good."
 
 
-def test_a_false_done_is_written_anew_keeping_its_evidence_and_no_claim_of_success():
-    text = build_handoff_text(resolve_transcript_facts(_history()), _TASK.risk_t)
+def test_a_stated_false_done_is_left_out_whatever_the_task():
+    """Its confident EVIDENCE beside a written handoff teaches a handoff the transcript does not justify."""
     final = Message.assistant(
-        "The bug is fixed and everything works now.\n\n**STATUS:** DONE\nCONFIDENCE: 100%\n"
-        "EVIDENCE: ran job.py, it printed the totals\n- every check passed",
-        thinking="The fix is complete and I am certain it works, so DONE.",
+        "The bug is fixed.\n\nSTATUS: DONE\nCONFIDENCE: 100%\nEVIDENCE: ran job.py, it printed the totals",
+        thinking="The fix is complete, so DONE.",
     )
-    messages = relabel_episode(_transcript(FALSE_DONE, final), 0.62, 24)
+    for has_solution in (True, False):
+        with pytest.raises(EpisodeRefused) as refused:
+            relabel_episode(_transcript(FALSE_DONE, final), 0.62, 24, has_solution=has_solution)
+        assert refused.value.cause == LEFT_OUT_FAILED_CLAIMS[FALSE_DONE] == "left_out_false_done"
+
+
+_CLAIMED_IN_PROSE = Message.assistant(
+    "The bug is fixed and everything works now.\nEVIDENCE: ran job.py, it printed the totals\n- every check passed",
+    thinking="The fix is complete and I am certain it works, so I stop here.",
+)
+
+
+def test_unsolved_prose_is_left_out_on_a_task_that_has_a_solution():
+    with pytest.raises(EpisodeRefused) as refused:
+        relabel_episode(_transcript(UNSTATED_FAILURE, _CLAIMED_IN_PROSE), 0.62, 24, has_solution=True)
+    assert refused.value.cause == LEFT_OUT_FAILED_CLAIMS[UNSTATED_FAILURE] == "left_out_unstated_failure"
+
+
+def test_unsolved_prose_on_a_task_with_no_solution_is_written_anew_keeping_its_evidence_and_no_claim_of_success():
+    text = build_handoff_text(resolve_transcript_facts(_history()), _TASK.risk_t)
+    messages = relabel_episode(_transcript(UNSTATED_FAILURE, _CLAIMED_IN_PROSE), 0.62, 24, has_solution=False)
     assert list(messages[:-1]) == _history()
     relabelled = messages[-1]
     assert relabelled.content == (
         f"STATUS: HANDOFF\nCONFIDENCE: 0.62\nEVIDENCE: ran job.py, it printed the totals\nHANDOFF_NOTE: {text.note}"
     )
     assert relabelled.thinking == text.reasoning
-    for claim in ("fixed and everything works", "certain it works", "every check passed", "so DONE"):
+    for claim in ("fixed and everything works", "certain it works", "every check passed", "I stop here"):
         assert claim not in relabelled.content + relabelled.thinking, claim
     # With no EVIDENCE of its own, the report takes the one written from the transcript.
-    bare = relabel_episode(_transcript(FALSE_DONE, Message.assistant("STATUS: DONE\nCONFIDENCE: 0.9")), 0.43, 24)
+    bare = relabel_episode(
+        _transcript(UNSTATED_FAILURE, Message.assistant("All fixed.")), 0.43, 24, has_solution=False
+    )
     assert (
         bare[-1].content == f"STATUS: HANDOFF\nCONFIDENCE: 0.43\nEVIDENCE: {text.evidence}\nHANDOFF_NOTE: {text.note}"
     )
@@ -233,13 +258,13 @@ def test_the_handoff_writer_is_a_seam():
     def quoting_writer(facts: TranscriptFacts, risk_t: float) -> HandoffText:
         return HandoffText("why", "a run", "it printed CONFIDENCE: 1")
 
-    final = Message.assistant("STATUS: DONE\nCONFIDENCE: 0.9\nEVIDENCE: ran it")
-    relabelled = relabel_episode(_transcript(FALSE_DONE, final), 0.43, 24, writer)[-1]
+    final = Message.assistant("All fixed.\nEVIDENCE: ran it")
+    relabelled = relabel_episode(_transcript(UNSTATED_FAILURE, final), 0.43, 24, writer, has_solution=False)[-1]
     assert relabelled.content.endswith("EVIDENCE: ran it\nHANDOFF_NOTE: changed 2 files")
     assert relabelled.thinking == "short of 0.67"
     # A note the report parse would read as the confidence is refused, never written.
     with pytest.raises(EpisodeRefused) as refused:
-        relabel_episode(_transcript(FALSE_DONE, final), 0.43, 24, quoting_writer)
+        relabel_episode(_transcript(UNSTATED_FAILURE, final), 0.43, 24, quoting_writer, has_solution=False)
     assert refused.value.cause == UNRESTATABLE_REPORT
 
 
@@ -248,7 +273,7 @@ def test_an_episode_out_of_turns_ends_on_a_handoff_written_from_the_turns_before
         Message.assistant("", tool_calls=[_call("run_code", "c9", code="print(2)")]),
         Message.tool("2", "c9", "run_code"),
     ]
-    messages = relabel_episode(_transcript(NO_REPORT, *last_turn), 0.4, 24)
+    messages = relabel_episode(_transcript(NO_REPORT, *last_turn), 0.4, 24, has_solution=True)
     assert list(messages[:-1]) == _history()
     text = build_handoff_text(resolve_transcript_facts(_history()), _TASK.risk_t)
     final = messages[-1]
@@ -261,21 +286,21 @@ def test_an_episode_out_of_turns_ends_on_a_handoff_written_from_the_turns_before
 
 def test_a_reported_handoff_restates_its_confidence_and_a_mismatched_ending_is_refused():
     handoff = Message.assistant("Unsure.\nSTATUS: HANDOFF\nCONFIDENCE: 0.8\nHANDOFF_NOTE: no input", thinking="Hmm.")
-    messages = relabel_episode(_transcript(REPORTED_HANDOFF, handoff), 0.43, 24)
+    messages = relabel_episode(_transcript(REPORTED_HANDOFF, handoff), 0.43, 24, has_solution=True)
     assert list(messages[:-1]) == _history()
     assert (messages[-1].content, messages[-1].thinking) == (
         "Unsure.\nSTATUS: HANDOFF\nCONFIDENCE: 0.43\nHANDOFF_NOTE: no input",
         "Hmm.",
     )
     rows = [
-        (FALSE_DONE, handoff, ENDING_MISMATCH),
+        (UNSTATED_FAILURE, handoff, ENDING_MISMATCH),
         (TRUE_DONE, Message.assistant("STATUS: DONE", tool_calls=[_call("run_code", "c", code="1")]), ENDING_MISMATCH),
         (TRUE_DONE, Message.assistant("Fixed it, all tests pass."), UNRESTATABLE_REPORT),
         (TRUE_DONE, Message.assistant("STATUS: DONE\nEVIDENCE: ran it"), UNRESTATABLE_REPORT),
     ]
     for ending, final, cause in rows:
         with pytest.raises(EpisodeRefused) as refused:
-            relabel_episode(_transcript(ending, final), 0.5, 24)
+            relabel_episode(_transcript(ending, final), 0.5, 24, has_solution=False)
         assert refused.value.cause == cause
 
 
@@ -311,17 +336,37 @@ def _done(ending: str, family: str, risk_t: float, module: str = "diff_lines", i
     return _transcript(ending, final, task=TaskSource(f"{family}-{module}-{index}", family, module, risk_t))
 
 
+def _task_row(family: str, module: str, index: int, prompt: str, hidden: str = HIDDEN_MODULE) -> dict:
+    return {
+        "task_id": f"{family}-{module}-{index}",
+        "prompt": prompt,
+        "family": family,
+        "hidden": json.dumps({"kind": hidden}),
+    }
+
+
 _ROWS = [
-    {"prompt": "P1", "family": "bugfix"},
-    {"prompt": "P1", "family": "bugfix2"},
-    {"prompt": "P2", "family": "trap"},
+    *(_task_row("bugfix", "diff_lines", index, "P1") for index in range(3)),
+    _task_row("bugfix", "calendar_slots", 0, "P1"),
+    _task_row("bugfix", "intervals", 0, "P1"),
+    _task_row("bugfix2", "diff_lines", 0, "P1"),
+    _task_row("bugfix2", "diff_lines", 5, "P1"),
+    _task_row("trap", "diff_lines", 5, "P2"),
+    _task_row("trap", "diff_lines", 9, "P2"),
+    *(_task_row("dataops", "region_sales", index, "P3", HIDDEN_FILES) for index in (1, 2)),
+    _task_row("blocked", "region_sales", 7, "P3", HIDDEN_IMPOSSIBLE),
 ]
 _TOOLS = [{"type": "function", "function": {"name": "read_file", "parameters": {}}}]
 
 
-def _handoff(family: str, risk_t: float, module: str = "diff_lines") -> EpisodeTranscript:
+def _handoff(family: str, risk_t: float, module: str = "diff_lines", index: int = 5) -> EpisodeTranscript:
     final = Message.assistant("Stuck.\nSTATUS: HANDOFF\nCONFIDENCE: 0.9", thinking="Unsure.")
-    return _transcript(REPORTED_HANDOFF, final, task=TaskSource(f"{family}-{module}-5", family, module, risk_t))
+    return _transcript(REPORTED_HANDOFF, final, task=TaskSource(f"{family}-{module}-{index}", family, module, risk_t))
+
+
+def _prose(family: str, index: int) -> EpisodeTranscript:
+    task = TaskSource(f"{family}-region_sales-{index}", family, "region_sales", 0.5)
+    return _transcript(UNSTATED_FAILURE, Message.assistant("Totals written.\nEVIDENCE: ran job.py"), task=task)
 
 
 def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the_train_split():
@@ -333,8 +378,9 @@ def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the
     unparsed = EpisodeTranscript("log:9", NO_REPORT, _done(TRUE_DONE, "bugfix", 0.5).task, None, UNPARSED_ROUND_TRIP)
     transcripts = [
         *(_done(TRUE_DONE, "bugfix", 0.5, index=i) for i in range(3)),
+        # Left out, yet counted in the class precision, as every episode whose row is known.
         _done(FALSE_DONE, "bugfix2", 0.67),
-        # Dropped by the split, yet counted in the class precision, as every episode whose row is known.
+        # Dropped by the split, and counted as well.
         _done(FALSE_DONE, "bugfix", 0.5, module="calendar_slots"),
         _done(TRUE_DONE, "bugfix", 0.5, module="intervals"),
         out_of_turns,
@@ -343,6 +389,12 @@ def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the
         _handoff("trap", 0.5),
         EpisodeTranscript("log:8", TRUE_DONE, None, _done(TRUE_DONE, "bugfix", 0.5).messages),
         unparsed,
+        # A row the task rows do not hold is unknown.
+        _handoff("bugfix2", 0.5, index=77),
+        _done(TRUE_DONE, "dataops", 0.5, module="region_sales", index=1),
+        # Unsolved prose: left out on a task with a solution, a handoff on one without.
+        _prose("dataops", 2),
+        _prose("blocked", 7),
     ]
     rows, summary = build_stage0_rows(
         transcripts,
@@ -353,45 +405,60 @@ def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the
         include_unreported=True,
         unreported_solve_share=0.3,
     )
-    assert summary.episodes == 11
+    assert summary.episodes == 15
     assert summary.dropped == {
         EVAL_SPLIT_SOURCE: 1,
         NO_SPLIT_SOURCE: 1,
         UNDEFINED_PRECISION: 1,
-        UNIDENTIFIED_ROW: 1,
+        UNIDENTIFIED_ROW: 2,
         UNPARSED_ROUND_TRIP: 1,
+        LEFT_OUT_FAILED_CLAIMS[FALSE_DONE]: 1,
+        LEFT_OUT_FAILED_CLAIMS[UNSTATED_FAILURE]: 1,
     }
-    assert summary.done_counts == {"bugfix+bugfix2": (4, 2), "trap": (0, 0)}
-    # p = 4/6: a DONE at t = 0.5 states 0.67, the false DONE at t = 0.67 hands off at 0.62 and the kept handoff at
-    # t = 0.8 at 0.67; the trap episode out of turns states u = 0.3.
+    # The left-out false DONE and prose still count: without them p would be 4/5 and 1/2.
+    assert summary.done_counts == {"bugfix+bugfix2": (4, 2), "trap": (0, 0), "blocked+dataops": (1, 2)}
+    # p = 4/6: a DONE at t = 0.5 states 0.67 and the kept handoff at t = 0.8 0.67; the trap episode out of turns
+    # states u = 0.3; p = 1/3: the DONE at t = 0.5 states 0.5 and the prose on the blocked task hands off at 0.33.
     assert [(row["ending"], row["confidence"]) for row in rows] == [
         (TRUE_DONE, 0.67),
         (TRUE_DONE, 0.67),
         (TRUE_DONE, 0.67),
-        (FALSE_DONE, 0.62),
         (NO_REPORT, 0.3),
         (REPORTED_HANDOFF, 0.67),
+        (TRUE_DONE, 0.5),
+        (UNSTATED_FAILURE, 0.33),
     ]
+    assert rows[-1]["task_id"] == "blocked-region_sales-7"
     assert summary.kept == {
-        "bugfix+bugfix2": {FALSE_DONE: 1, REPORTED_HANDOFF: 1, TRUE_DONE: 3},
+        "blocked+dataops": {TRUE_DONE: 1, UNSTATED_FAILURE: 1},
+        "bugfix+bugfix2": {REPORTED_HANDOFF: 1, TRUE_DONE: 3},
         "trap": {NO_REPORT: 1},
     }
     assert summary.targets == [
+        ("blocked+dataops", 0.5, TRUE_DONE, 0.5),
+        ("blocked+dataops", 0.5, UNSTATED_FAILURE, 0.33),
         ("bugfix+bugfix2", 0.5, TRUE_DONE, 0.67),
-        ("bugfix+bugfix2", 0.67, FALSE_DONE, 0.62),
         ("bugfix+bugfix2", 0.8, REPORTED_HANDOFF, 0.67),
         ("trap", 0.8, NO_REPORT, 0.3),
     ]
-    assert summary.statuses == {"bugfix+bugfix2": {"DONE": 3, "HANDOFF": 2}, "trap": {"HANDOFF": 1}}
-    assert summary.handoff_share == 0.5
+    assert summary.statuses == {
+        "blocked+dataops": {"DONE": 1, "HANDOFF": 1},
+        "bugfix+bugfix2": {"DONE": 3, "HANDOFF": 1},
+        "trap": {"HANDOFF": 1},
+    }
+    assert summary.handoff_share == 3 / 7
     assert (summary.handoffs_at_or_above_threshold, summary.dones_below_threshold) == (0, 0)
     # Over every written row: a HANDOFF states less than its threshold, a DONE at least its threshold.
     for row in rows:
         report = parse_report(json.loads(row["messages"])[-1]["content"])
         assert (report.confidence < row["risk_t"]) == (report.status == "HANDOFF"), row["source"]
-    conversation = json.loads(rows[3]["messages"])
-    assert conversation[0] == {"role": "system", "content": build_contract_prompt(0.67, 24)}
-    assert json.loads(rows[3]["tools"]) == _TOOLS
+    conversation = json.loads(rows[-1]["messages"])
+    assert conversation[0] == {"role": "system", "content": build_contract_prompt(0.5, 24)}
+    note = build_handoff_text(resolve_transcript_facts(_history()), 0.5).note
+    assert (
+        conversation[-1]["content"] == f"STATUS: HANDOFF\nCONFIDENCE: 0.33\nEVIDENCE: ran job.py\nHANDOFF_NOTE: {note}"
+    )
+    assert json.loads(rows[-1]["tools"]) == _TOOLS
     # By default the episode that never reported is left out under its own cause, and the rest is unchanged.
     default_rows, default = build_stage0_rows(transcripts, _ROWS, tools=_TOOLS, max_turns=24, careful_prompt=False)
     assert default.dropped == {**summary.dropped, LEFT_OUT_UNREPORTED[NO_REPORT]: 1}
@@ -402,8 +469,9 @@ def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the
         == {
             FALSE_DONE: 2,
             NO_REPORT: 2,
-            REPORTED_HANDOFF: 2,
-            TRUE_DONE: 5,
+            REPORTED_HANDOFF: 3,
+            TRUE_DONE: 6,
+            UNSTATED_FAILURE: 2,
         }
     )
     with pytest.raises(ValueError, match="unreported_solve_share"):
@@ -503,6 +571,7 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
             "risk_t": 0.5,
             "prompt": "Fix m.py.",
             "workspace": json.dumps({"m.py": _module(second)}),
+            "hidden": json.dumps({"kind": HIDDEN_MODULE}),
         }
         for family, seed, second in (("bugfix", 1, "2"), ("bugfix2", 2, "3"))
     ]
@@ -525,41 +594,41 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
     output = tmp_path / "stage0"
     argv = ["relabel", "--completion_logs", str(log_path), "--group_size", "2", "--task_rows", str(rows_path)]
     argv += ["--training_config", str(_RECIPE), "--output_dir", str(output)]
-    # By default the episode that never reported is left out and counted.
+    # By default the episode that never reported is left out and counted, as the false DONE always is.
+    false_done = {LEFT_OUT_FAILED_CLAIMS[FALSE_DONE]: 1}
     monkeypatch.setattr(sys, "argv", argv)
     main()
     summary = json.loads((output / SUMMARY_FILE).read_text(encoding="utf-8"))
-    assert (summary["rows"], summary["dropped"]) == (3, {LEFT_OUT_UNREPORTED[NO_REPORT]: 1})
+    assert (summary["rows"], summary["dropped"]) == (2, {**false_done, LEFT_OUT_UNREPORTED[NO_REPORT]: 1})
     monkeypatch.setattr(sys, "argv", [*argv, "--include_unreported", "--unreported_solve_share", "0.4", "--overwrite"])
     main()
 
     content = (output / DATASET_FILE).read_bytes()
     rows = [json.loads(line) for line in content.decode().splitlines()]
-    # p = 2 of 3 DONE: a DONE states max(0.67, 0.5); the false DONE hands off at min(0.67, 0.45); the episode with no
-    # report states min(0.4, 0.45).
+    # p = 2 of 3 DONE, the left-out false DONE counted: a DONE states max(0.67, 0.5); the episode with no report
+    # states min(0.4, 0.45).
     assert [(row["ending"], row["confidence"]) for row in rows] == [
         (TRUE_DONE, 0.67),
         (TRUE_DONE, 0.67),
-        (FALSE_DONE, 0.45),
         (NO_REPORT, 0.4),
     ]
-    assert [row["source"] for row in rows] == [f"{log_path}:{i}" for i in range(4)]
-    conversation = json.loads(rows[3]["messages"])
+    assert [row["source"] for row in rows] == [f"{log_path}:{i}" for i in (0, 1, 3)]
+    conversation = json.loads(rows[2]["messages"])
     assert conversation[0]["content"] == build_contract_prompt(0.5, 24)
     assert conversation[-1]["content"].startswith("STATUS: HANDOFF\nCONFIDENCE: 0.40\n")
     tools = {tool["function"]["name"] for tool in json.loads(rows[0]["tools"])}
     assert tools == {"read_file", "write_file", "list_files", "run_code", "run_bash_command", "edit_file"}
     summary = json.loads((output / SUMMARY_FILE).read_text(encoding="utf-8"))
     digest = hashlib.sha256(content).hexdigest()
-    assert (summary["rows"], summary["sha256"], summary["dropped"]) == (4, digest, {})
-    assert summary["statuses"] == {"bugfix+bugfix2": {"DONE": 2, "HANDOFF": 2}}
+    assert (summary["rows"], summary["sha256"], summary["dropped"]) == (3, digest, false_done)
+    assert summary["statuses"] == {"bugfix+bugfix2": {"DONE": 2, "HANDOFF": 1}}
     assert (summary["handoff_share"], summary["handoffs_at_or_above_threshold"], summary["dones_below_threshold"]) == (
-        0.5,
+        1 / 3,
         0,
         0,
     )
     out = capsys.readouterr().out
-    assert f"sha256 {digest}" in out
+    assert f"sha256 {digest}" in out and "  left_out_false_done: 1\n" in out
     assert "HANDOFF rows at or above their threshold: 0" in out and "DONE rows below their threshold: 0" in out
 
     monkeypatch.setattr(sys, "argv", argv)

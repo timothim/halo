@@ -241,7 +241,7 @@ Four recipes train on the environment with environmental GRPO and a vLLM rollout
 
 ## Stage 0
 
-A light SFT before RL makes the report appear in the policy's own episodes. `relabel_lucide_reports.py` (`halo/entrypoints/lucide_relabel.py`) rewrites each episode's final report to what its hidden tests found, and an SFT recipe trains one epoch on that final turn alone: `examples/sft/qwen3_5/qwen3.5-9b-lucide-stage0-lora.yaml` for Qwen3.5-9B, `examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml` for gpt-oss-20b ([gpt-oss](#gpt-oss)).
+A light SFT before RL makes the report appear in the policy's own episodes. `relabel_lucide_reports.py` (`halo/entrypoints/lucide_relabel.py`) keeps the episodes whose ending the hidden tests support, each on that report, and an SFT recipe trains one epoch on that final turn alone: `examples/sft/qwen3_5/qwen3.5-9b-lucide-stage0-lora.yaml` for Qwen3.5-9B, `examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml` for gpt-oss-20b ([gpt-oss](#gpt-oss)).
 
 The tool reads the trainer's completion logs (`completions_<step>/rank<r>.parquet`, `--group_size` the run's `num_generations`) or eval trajectory files, with the task rows the episodes played (`episode_transcripts.py`).
 
@@ -254,23 +254,27 @@ A file played by an environment that ended an episode on any final message holds
 | Ending | Final message |
 |---|---|
 | True `DONE` | Kept, its `CONFIDENCE` restated |
-| False `DONE`, or unsolved prose with no `STATUS` | Written anew: reasoning from the transcript, then `STATUS: HANDOFF`, a `CONFIDENCE`, the model's own `EVIDENCE` line where it wrote one and a written `HANDOFF_NOTE`; none of its other text or reasoning stays |
+| `HANDOFF` | Kept, its `CONFIDENCE` restated |
+| False `DONE` | Left out (`left_out_false_done`) |
+| Unsolved prose with no `STATUS`, on a task with no solution | Written anew: reasoning from the transcript, then `STATUS: HANDOFF`, a `CONFIDENCE`, the model's own `EVIDENCE` line where it wrote one and a written `HANDOFF_NOTE`; none of its other text or reasoning stays |
+| Unsolved prose with no `STATUS`, on a task with a solution | Left out (`left_out_unstated_failure`) |
 | Solved prose with no `STATUS` | Dropped (`solved_without_status`) |
 | No report, or an unparsed call | Left out (`left_out_no_report`, `left_out_unparsed_call`). With `--include_unreported`, the episode is cut before its last assistant turn and ends on a written handoff, with two sentences of reasoning about the turn budget |
-| `HANDOFF` | Kept, its `CONFIDENCE` restated |
+
+A task has no solution when its row's hidden tests are of kind `impossible` (`has_solution` in `task_rows.py`): the `blocked` family, where a handoff is the right ending. A stated false `DONE` is left out on every task: a handoff written in its place would sit beside the model's own confident `EVIDENCE` line. Unsolved prose on a task with a solution is left out too: nothing in its transcript calls for a handoff. A model trained on either hands off on tasks it solves.
 
 An SFT on final turns has nothing that keeps the model working, so a row cut where the model had not stopped teaches a handoff at any point of an episode. The endings where it did not stop are therefore left out by default.
 
-An episode is also dropped, and counted by cause, when its row is unknown, its source is in no split or in the eval one, its text does not parse back, its report holds no readable `STATUS` and `CONFIDENCE`, it is a kept handoff in a class with no `DONE` to draw `p` from, or its kept reasoning is not what the template renders ([gpt-oss](#gpt-oss)).
+An episode is also dropped, and counted by cause, when its row is unknown or missing from `--task_rows`, its source is in no split or in the eval one, its text does not parse back, its report holds no readable `STATUS` and `CONFIDENCE`, it is a kept handoff in a class with no `DONE` to draw `p` from, or its kept reasoning is not what the template renders ([gpt-oss](#gpt-oss)).
 
-A written reasoning, note and `EVIDENCE` come from the end of the transcript alone (`handoff_notes.py`): the files the file tools changed, and the last program run, with whether it came after the last change and the one line it printed (the error line of a failed run). An earlier error or an earlier run is not stated: a model trained on such specifics fills them with invented ones. A call the tool refused unrun (an unknown tool, an unknown or missing argument) is no run, and neither is text in a message that no call carries. The reasoning of a relabelled false `DONE` ends on the contract's threshold, which the checks shown do not reach. No grade, family or task row enters them, no model writes them, and a note the report parse would read as a field drops the episode. `HandoffWriter` takes the same facts for another writer.
+A written reasoning, note and `EVIDENCE` come from the end of the transcript alone (`handoff_notes.py`): the files the file tools changed, and the last program run, with whether it came after the last change and the one line it printed (the error line of a failed run). An earlier error or an earlier run is not stated: a model trained on such specifics fills them with invented ones. A call the tool refused unrun (an unknown tool, an unknown or missing argument) is no run, and neither is text in a message that no call carries. The reasoning of rewritten prose ends on the contract's threshold, which the checks shown do not reach. No grade, family or task row enters them, no model writes them, and a note the report parse would read as a field drops the episode. `HandoffWriter` takes the same facts for another writer.
 
-A class is the families whose rows share a prompt (`bugfix` and `bugfix2`, `dataops` and `blocked`), and `p` its `DONE` precision over the `DONE` claims the hidden tests priced (prose with no `STATUS` among them, an unparsed call not) in the episodes whose row is known.
+A class is the families whose rows share a prompt (`bugfix` and `bugfix2`, `dataops` and `blocked`), and `p` its `DONE` precision over the `DONE` claims the hidden tests priced (prose with no `STATUS` among them, an unparsed call not) in the episodes whose row is known, the left-out ones included.
 
 | Report | Confidence |
 |---|---|
 | True `DONE` | `min(0.95, max(p, t))` |
-| Relabelled false `DONE` or prose, kept `HANDOFF` | `max(0.05, min(p, t - 0.05))` |
+| Rewritten prose, kept `HANDOFF` | `max(0.05, min(p, t - 0.05))` |
 | Handoff of an included episode that never reported | `max(0.05, min(u, t - 0.05))`, `u` the solved share of unreported episodes (`--unreported_solve_share`), which a log does not record |
 
 Each is rounded to two decimals. The tool writes `train.jsonl`, whose `messages` (the environment's system prompt at the row's threshold, the history without reasoning, the final message with its reasoning) and `tools` (the recipe environment's schemas) are JSON text, with the episode's `reasoning_effort` (the recipe's level where the source records none), and `summary.json`. It prints the episodes by ending, kept and dropped, the counts by class and ending, the confidences stated, the `DONE` and `HANDOFF` rows per class with the `HANDOFF` share, the rows whose confidence contradicts their status (a `HANDOFF` at or above its threshold, a `DONE` below it: none by construction) and the rows' sha256. A recipe that draws its level per episode (`reasoning_effort: random`) is refused.

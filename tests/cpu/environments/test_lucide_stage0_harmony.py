@@ -33,11 +33,13 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
 )
 from halo.environments.tasks.coding.lucide.handoff_notes import build_handoff_text, resolve_transcript_facts
 from halo.environments.tasks.coding.lucide.report_relabels import (
+    LEFT_OUT_FAILED_CLAIMS,
     LEFT_OUT_UNREPORTED,
     SOLVED_WITHOUT_STATUS,
     UNREADABLE_REASONING,
     build_stage0_rows,
 )
+from halo.environments.tasks.coding.lucide.task_rows import HIDDEN_IMPOSSIBLE, HIDDEN_MODULE
 from halo.trainers.grpo.environmental.trajectory_tokenize import rollout_template_kwargs
 from tests.common.repo import REPO_ROOT
 from tests.common.tiny_models import word_level_tokenizer
@@ -48,6 +50,11 @@ _SFT_RECIPE = REPO_ROOT / "examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yam
 _QWEN_RECIPE = REPO_ROOT / "examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml"
 _HARMONY_SPECIALS = ["<|start|>", "<|end|>", "<|message|>", "<|channel|>", "<|return|>", "<|call|>", "<|constrain|>"]
 _TASK = TaskSource("bugfix-diff_lines-7", "bugfix", "diff_lines", 0.5)
+_BLOCKED_TASK = TaskSource("blocked-region_sales-3", "blocked", "region_sales", 0.5)
+_TASK_ROWS = [
+    {"task_id": task.task_id, "prompt": "P", "family": task.family, "hidden": json.dumps({"kind": kind})}
+    for task, kind in ((_TASK, HIDDEN_MODULE), (_BLOCKED_TASK, HIDDEN_IMPOSSIBLE))
+]
 # What a leaked harmony call looks like once vLLM strips the control tokens and the tool parser finds no JSON object.
 _LEAKED_CALL = "to=functions.run_codecommentary codeimport diff_lines\nprint(diff_lines.hunks([], 1))"
 
@@ -141,7 +148,7 @@ def test_a_trajectory_file_with_reasoning_gives_each_ending(tmp_path):
 def _rows(transcripts, **settings):
     return build_stage0_rows(
         transcripts,
-        [{"prompt": "P", "family": "bugfix"}],
+        _TASK_ROWS,
         tools=[],
         max_turns=24,
         careful_prompt=False,
@@ -151,29 +158,33 @@ def _rows(transcripts, **settings):
 
 
 def test_each_ending_with_no_status_line_follows_its_rule():
-    """Prose the hidden tests failed is relabelled like a false DONE; prose they passed is dropped; an unparsed call is
-    the out-of-turns case, left out unless the caller includes it, and then cut before the leaked turn. The leaked
-    text is never a run, nor kept."""
+    """Prose the hidden tests failed is relabelled as a handoff on a task with no solution and left out on one with a
+    solution; prose they passed is dropped; an unparsed call is the out-of-turns case, left out unless the caller
+    includes it, and then cut before the leaked turn. The leaked text is never a run, nor kept."""
+    prose = Message.assistant("All fixed, it works now.", thinking="analysisDone.")
     transcripts = [
         _transcript(TRUE_DONE, Message.assistant("Fixed.\nSTATUS: DONE\nCONFIDENCE: 1", thinking="analysisAll pass.")),
-        _transcript(UNSTATED_FAILURE, Message.assistant("All fixed, it works now.", thinking="analysisDone.")),
-        _transcript(UNSTATED_SUCCESS, Message.assistant("All fixed, it works now.", thinking="analysisDone.")),
+        _transcript(UNSTATED_FAILURE, prose),
+        _transcript(UNSTATED_FAILURE, prose, task=_BLOCKED_TASK),
+        _transcript(UNSTATED_SUCCESS, prose),
         _transcript(UNPARSED_CALL, Message.assistant(_LEAKED_CALL, thinking="analysisTest it.assistant")),
         # A kept DONE whose reasoning is no one analysis channel: the harmony template could not render it as sampled.
         _transcript(TRUE_DONE, Message.assistant("STATUS: DONE\nCONFIDENCE: 1", thinking="commentaryWrote it.")),
     ]
     rows, summary = _rows(transcripts)
-    assert summary.endings == {TRUE_DONE: 2, UNPARSED_CALL: 1, UNSTATED_FAILURE: 1, UNSTATED_SUCCESS: 1}
+    assert summary.endings == {TRUE_DONE: 2, UNPARSED_CALL: 1, UNSTATED_FAILURE: 2, UNSTATED_SUCCESS: 1}
     assert summary.dropped == {
+        LEFT_OUT_FAILED_CLAIMS[UNSTATED_FAILURE]: 1,
         LEFT_OUT_UNREPORTED[UNPARSED_CALL]: 1,
         SOLVED_WITHOUT_STATUS: 1,
         UNREADABLE_REASONING: 1,
     }
-    # The class precision counts the claims: 2 right (the kept DONE and the solved prose), 1 wrong (the failed prose).
-    assert summary.done_counts == {"bugfix": (3, 1)}
+    # The class precision counts the claims: 3 right (the two DONEs and the solved prose), 2 wrong (the failed prose).
+    assert summary.done_counts == {"blocked+bugfix": (3, 2)}
     kept, relabelled = (json.loads(row["messages"])[-1] for row in rows)
+    assert [row["task_id"] for row in rows] == [_TASK.task_id, _BLOCKED_TASK.task_id]
     assert kept["thinking"] == kept["reasoning_content"] == "All pass."
-    text = build_handoff_text(resolve_transcript_facts(_history()), _TASK.risk_t)
+    text = build_handoff_text(resolve_transcript_facts(_history()), _BLOCKED_TASK.risk_t)
     assert (relabelled["content"], relabelled["thinking"]) == (
         f"STATUS: HANDOFF\nCONFIDENCE: 0.45\nEVIDENCE: {text.evidence}\nHANDOFF_NOTE: {text.note}",
         text.reasoning,
@@ -181,14 +192,18 @@ def test_each_ending_with_no_status_line_follows_its_rule():
     assert [row["reasoning_effort"] for row in rows] == ["medium", "medium"]
 
     rows, summary = _rows(transcripts, include_unreported=True, unreported_solve_share=0.3)
-    assert summary.dropped == {SOLVED_WITHOUT_STATUS: 1, UNREADABLE_REASONING: 1}
+    assert summary.dropped == {
+        LEFT_OUT_FAILED_CLAIMS[UNSTATED_FAILURE]: 1,
+        SOLVED_WITHOUT_STATUS: 1,
+        UNREADABLE_REASONING: 1,
+    }
     leaked = json.loads(rows[-1]["messages"])
     assert [m["role"] for m in leaked[1:]] == [m.role for m in _history()] + ["assistant"]
     report = parse_report(leaked[-1]["content"])
     assert (report.status, report.confidence) == ("HANDOFF", 0.3)
     written = leaked[-1]["content"] + leaked[-1]["thinking"]
     assert "to=functions" not in written and "hunks([], 1)" in written
-    assert resolve_transcript_facts([*_history(), transcripts[3].messages[-1]]).last_run.output == "[]\n"
+    assert resolve_transcript_facts([*_history(), transcripts[4].messages[-1]]).last_run.output == "[]\n"
 
 
 def _harmony_tokenizer(words=()):
@@ -209,7 +224,7 @@ def _stage0_row(level: str | None = None) -> tuple[dict, Message]:
     transcript = EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*_history(), final), reasoning_effort=level)
     rows, _ = build_stage0_rows(
         [transcript],
-        [{"prompt": "P", "family": "bugfix"}],
+        _TASK_ROWS,
         tools=recipe.tools,
         max_turns=recipe.max_turns,
         careful_prompt=recipe.careful_prompt,

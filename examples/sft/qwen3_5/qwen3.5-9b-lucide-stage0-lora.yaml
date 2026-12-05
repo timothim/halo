@@ -4,8 +4,8 @@
 # targets, rank and alpha, so RL starts from it once merged (agent-docs/training-methods/async-grpo/environments/tasks/lucide.md#stage-0).
 # The dataset is what scripts/environments/preparation/relabel_lucide_reports.py writes.
 # Launch (one H100): PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <this config>
-#   About 450 rows of up to ~26k tokens, ~4M tokens in all: expect 30 to 60 minutes on one H100 (an estimate, not a
-#   measured run).
+#   At most about 450 rows (true DONEs, the model's own handoffs and unsolved prose endings on blocked tasks) of up to
+#   ~26k tokens, ~4M tokens at most: expect 30 to 60 minutes on one H100 (an estimate, not a measured run).
 
 # --- Model ---
 model_name_or_path: Qwen/Qwen3.5-9B

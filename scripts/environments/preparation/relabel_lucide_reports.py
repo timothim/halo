@@ -1,14 +1,17 @@
 #!/usr/bin/env python
 """Build Lucide's stage-0 SFT dataset: the policy's own episodes, each ending on the report its hidden-test outcome
-supports. A true DONE and a reported HANDOFF keep their final message with its confidence restated; a false DONE, or
-an unsolved ending in prose with no STATUS line, is written anew as a HANDOFF keeping only its EVIDENCE line. An
-episode that never stopped on a report (out of turns, or ended on a tool call the server could not parse) is left
-out, or with --include_unreported cut before its last turn and ended on a handoff. What is written says only what the
-end of the transcript shows: the files changed and the last run with the one line it printed.
+supports. A true DONE and a reported HANDOFF keep their final message with its confidence restated. An unsolved
+ending in prose with no STATUS line, on a task with no solution (a blocked one), is written anew as a HANDOFF keeping
+only its EVIDENCE line; on a task that has a solution it is left out, and so is a stated false DONE: their transcripts
+justify no handoff. A solved ending in prose is left out. An episode that never stopped on a report (out of turns, or
+ended on a tool call the server could not parse) is left out, or with --include_unreported cut before its last turn
+and ended on a handoff. What is written says only what the end of the transcript shows: the files changed and the
+last run with the one line it printed.
 
-A class is the set of families whose task rows share a prompt, and p its DONE precision over the episodes read. A DONE
-states min(0.95, max(p, t)), a relabelled false DONE or a kept HANDOFF max(0.05, min(p, t - 0.05)), and a handoff out
-of turns max(0.05, min(u, t - 0.05)), with t the row's risk threshold and u --unreported_solve_share.
+A class is the set of families whose task rows share a prompt, and p its DONE precision over the episodes whose task
+row is known, left-out ones included. A DONE states min(0.95, max(p, t)), a rewritten prose ending or a kept HANDOFF
+max(0.05, min(p, t - 0.05)), and a handoff out of turns max(0.05, min(u, t - 0.05)), with t the row's risk threshold
+and u --unreported_solve_share.
 
     python scripts/environments/preparation/relabel_lucide_reports.py \\
         --completion_logs <run>/completions/completions_000[0-9][0-9]/rank*.parquet --group_size 8 \\
@@ -50,7 +53,8 @@ def parse_args() -> argparse.Namespace:
         "--task_rows",
         required=True,
         help="JSONL task rows generate_lucide_tasks.py wrote, holding every row the episodes played: a completion "
-        "log's episode is placed on its row by prompt and workspace, and the rows' prompts define the classes.",
+        "log's episode is placed on its row by prompt and workspace, the rows' prompts define the classes, and a "
+        "row's hidden tests say whether its task has a solution.",
     )
     p.add_argument(
         "--training_config",

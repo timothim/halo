@@ -1,6 +1,6 @@
 """Lucide's stage 0 behind ``relabel_lucide_reports.py``: episodes read from the trainer's completion logs or from eval
-trajectory files, rewritten to the report the hidden tests support under a training recipe's environment, and written
-as a supervised dataset with a summary of what was kept and dropped."""
+trajectory files, those whose ending the hidden tests support kept on that report under a training recipe's
+environment, and written as a supervised dataset with a summary of what was kept and left out."""
 
 import argparse
 import dataclasses

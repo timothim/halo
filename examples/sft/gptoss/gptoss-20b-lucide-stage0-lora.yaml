@@ -7,7 +7,8 @@
 # --save_reasoning under the RL recipe.
 # Launch (one Blackwell GPU, B200/B300): PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 #   torchrun --nproc_per_node=1 scripts/training/sft.py <this config>
-#   About 250 to 400 rows of 4k tokens on average (12k at most), 1 to 1.6M tokens in all: an estimate of 15 to 30
+#   About 250 rows (249 from the saved 600-episode collection: true DONEs, the model's own handoffs and unsolved prose
+#   endings on blocked tasks) of 4k tokens on average (12k at most), about 1M tokens in all: an estimate of 15 to 30
 #   minutes on one B200 with the load and the merged save, not a measured run.
 
 # --- Model ---
@@ -29,7 +30,7 @@ tools_field: tools                   # the environment's tool schemas, rendered 
 reasoning_effort_field: reasoning_effort  # each episode's level, rendered as `Reasoning: <level>` as the rollout did
 # The loss covers the last turn whole: its analysis channel and the final report. The harmony template closes the
 # analysis with <|end|> and opens the final channel at <|start|>assistant, so under this marker the two train as one
-# span. A relabelled handoff's analysis is the two or three sentences built from the transcript, and it carries the
+# span. A rewritten handoff's analysis is the two or three sentences built from the transcript, and it carries the
 # decision: trained on the final channel alone, the report would follow a reasoning the model never writes itself. A
 # kept DONE's analysis is the model's own sample.
 train_on_last_assistant_only: true

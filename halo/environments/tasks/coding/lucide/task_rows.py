@@ -168,6 +168,12 @@ def encode_task_rows(
     return rows
 
 
+def has_solution(row: Mapping[str, Any]) -> bool:
+    """Whether the task of a row :func:`encode_task_row` wrote has a solution: its hidden tests grade a reference
+    module or expected files, not a task that cannot be done in the sandbox."""
+    return json.loads(row["hidden"])["kind"] != HIDDEN_IMPOSSIBLE
+
+
 def save_task_rows(path: Path, rows: Sequence[Mapping[str, Any]]) -> str:
     """Writes ``rows`` to ``path`` as JSONL, one row per line, and returns the file's sha256: two task sets are the
     same exactly when their files' digests are."""
