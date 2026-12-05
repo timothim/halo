@@ -79,8 +79,10 @@ def test_the_library_holds_the_roster_and_its_eval_split():
 
 
 def test_the_whole_library_keeps_every_module_under_its_own_name_and_split():
-    """A module registered twice under one name would silently replace the first."""
-    assert len(LIBRARY) == len(SHORT_MODULES) + 15 == 26
+    """A module registered twice under one name would silently replace the first. The 16 model-written modules have
+    their own test file."""
+    assert len(LIBRARY) == len(SHORT_MODULES) + 15 + 16 == 42
+    assert sum(module.origin is not None for module in LIBRARY.values()) == 16
     assert all(module.name == name for name, module in LIBRARY.items())
     assert {name for name, module in LIBRARY.items() if module.split == "eval"} == _HELD_OUT
     assert {name for name, module in LIBRARY.items() if module.split is None} == _IN_NEITHER_SPLIT

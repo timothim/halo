@@ -142,6 +142,16 @@ def _nearest_pair(
     return nearest
 
 
+def measure_separation(train: Sequence[Mapping[str, Any]], test: Sequence[Mapping[str, Any]]) -> SplitSeparation:
+    """The nearest tasks, prompts and workspace files of ``train`` and ``test``, rows as ``encode_task_row`` writes
+    them, whatever split their sources are in."""
+    return SplitSeparation(
+        tasks=_nearest_pair(_task_shingles(train), _task_shingles(test)),
+        prompts=_nearest_pair(_text_shingles(_prompts(train)), _text_shingles(_prompts(test))),
+        workspace_files=_nearest_pair(_text_shingles(_workspace_files(train)), _text_shingles(_workspace_files(test))),
+    )
+
+
 def require_separated(
     train: Sequence[Mapping[str, Any]], test: Sequence[Mapping[str, Any]], max_similarity: float
 ) -> SplitSeparation:
@@ -154,11 +164,7 @@ def require_separated(
     problems = _row_problems(train, "train") + _row_problems(test, "test")
     if problems:
         raise ValueError("the Lucide task files are not task rows:\n- " + "\n- ".join(problems))
-    separation = SplitSeparation(
-        tasks=_nearest_pair(_task_shingles(train), _task_shingles(test)),
-        prompts=_nearest_pair(_text_shingles(_prompts(train)), _text_shingles(_prompts(test))),
-        workspace_files=_nearest_pair(_text_shingles(_workspace_files(train)), _text_shingles(_workspace_files(test))),
-    )
+    separation = measure_separation(train, test)
     findings = _misplaced_sources(train, "train", "train") + _misplaced_sources(test, "test", "eval")
     findings += _exact_overlaps(train, test)
     nearest = separation.tasks

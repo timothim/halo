@@ -107,7 +107,10 @@ def draw_cases(module: ReferenceModule, rng: random.Random, count: int) -> list[
 
 
 def reference_outputs(module: ReferenceModule, cases: Sequence[Any]) -> list[Any]:
-    """Each case's result on the reference, a :class:`RaisedError` where the reference raises."""
+    """Each case's result on the reference, a :class:`RaisedError` where the reference raises; computed by the
+    module's ``sandboxed_outputs`` when it has one."""
+    if module.sandboxed_outputs is not None:
+        return module.sandboxed_outputs(cases)
     reference, run = build_reference(module)
     outputs = []
     for case in cases:

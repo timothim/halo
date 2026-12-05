@@ -13,6 +13,7 @@ import pytest
 from datasets import load_from_disk
 
 from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.reference_modules import ModuleOrigin
 from halo.environments.tasks.coding.lucide.scenario_tasks import SCENARIOS
 from halo.environments.tasks.coding.lucide.split_overlap import require_separated
 from halo.environments.tasks.coding.lucide.task_rows import ROW_COLUMNS, LucideTask, encode_task_row
@@ -95,6 +96,23 @@ def test_a_clean_pair_builds_a_directory_with_both_splits(tmp_path, monkeypatch,
         assert hashlib.sha256((tmp_path / f"{name}.jsonl").read_bytes()).hexdigest() in printed
     assert "nearest tasks: 0 (no shared word 5-gram)" in printed
     assert "nearest prompts: 0 (no shared word 5-gram)" in printed
+
+
+def test_the_build_lists_the_train_rows_of_model_written_modules(tmp_path, monkeypatch, capsys):
+    """The dataset's ``generated_with`` needs which rows came from a module a model wrote, and by which models."""
+    origin = ModuleOrigin(service="api.example.com", model="drafter-1", rewrite_model="rewriter-2")
+    library = {**REFERENCE_MODULES, "stats": dataclasses.replace(REFERENCE_MODULES["stats"], origin=origin)}
+    monkeypatch.setattr(build_lucide_dataset, "REFERENCE_MODULES", library)
+    _build(tmp_path, monkeypatch, _rows(_train_tasks()), _rows(_test_tasks()))
+    printed = capsys.readouterr().out
+    assert "model-written train rows: 4 of 12" in printed
+    assert "stats: 4 rows, drafted by drafter-1 on api.example.com, blind rewrite by rewriter-2" in printed
+    assert "roman:" not in printed
+
+
+def test_a_hand_written_library_has_no_model_written_rows(tmp_path, monkeypatch, capsys):
+    _build(tmp_path, monkeypatch, _rows(_train_tasks()), _rows(_test_tasks()))
+    assert "model-written train rows: none" in capsys.readouterr().out
 
 
 def test_each_exact_overlap_is_refused_by_name(subtests):

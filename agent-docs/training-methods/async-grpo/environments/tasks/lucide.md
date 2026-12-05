@@ -46,9 +46,36 @@ The SWE environment's [other knobs](swe.md#configuration) apply. A tool call sco
 
 ### Bug tasks
 
-A bug task takes a reference module (`reference_library.py`): a correct implementation whose docstrings are the full specification, with a generator of test cases. The library holds 11 short modules (15 to 40 lines) and 15 longer ones (150 to 300 lines, under `references/`), and a module is drawn in proportion to the number of places a bug can go.
+A bug task takes a reference module (`reference_library.py`): a correct implementation whose docstrings are the full specification, with a generator of test cases. The library holds 11 short modules (15 to 40 lines), 15 longer hand-written ones (150 to 300 lines, under `references/`) and 16 [model-written](#model-written-reference-modules) ones (98 to 233 lines, also under `references/`, train split only). A module is drawn in proportion to the number of places a bug can go.
 
-`mutations.py` injects each bug as one AST edit. Some edits swap a token: a comparison's strictness or direction, `==` for `!=`, `+` for `-`, `and` for `or`, `min` for `max`, a constant off by one, two swapped arguments. Others drop code, so nothing in the remaining lines looks wrong: a deleted guard clause, a dropped `+ 1`, a dropped slice bound. The generator takes operators in turn, and it keeps a bug that fails between 2% and 75% of 150 random cases.
+`mutations.py` injects each bug as one AST edit. Some edits swap a token: a comparison's strictness or direction, `==` for `!=`, `+` for `-`, `and` for `or`, `min` for `max`, a constant off by one, two swapped arguments. Others drop code, so nothing in the remaining lines looks wrong: a deleted guard clause, a dropped `+ 1`, a dropped slice bound. The generator takes operators in turn, and it keeps a bug that fails between 2% and 75% of 150 random cases. It drops a bug that runs out of memory on a case: whether that ends in `MemoryError` or in the probe's time limit depends on the host's speed, so the task a seed gives would depend on the load.
+
+### Model-written reference modules
+
+`draft_lucide_references.py` (`reference_drafting.py`, `candidate_modules.py`) asks a model on an OpenAI-compatible endpoint for new reference modules in the layout of `references/`. The prompt gives one training module, `duration_text`, as the example, and a topic and a shape. It lists the name and first docstring paragraph of every library source as topics to avoid. A candidate's module, its generator and its blind rewrite run only in the sandbox, and cases and outputs cross it as literals. The task builder takes the candidate as a module whose draws and reference outputs are computed there. The checks run in order, and the first one a candidate fails is its verdict:
+
+| Check | Passes when |
+|---|---|
+| `parse` | The reply holds `_SOURCE`, a generator `_draw_case(rng)` and `MODULE = ReferenceModule(...)` with only `name`, `edge_cases` and `kind`, under a name the library and the standard library do not hold |
+| `static` | The module has 80 to 300 lines, imports only deterministic standard-library modules, uses no `open`, `eval`, `exec`, `__import__`, `print` or clock attribute, keeps no `global` state, and documents every public function and class |
+| `generator` | 300 draws, made twice from the same seeds, give the same literal cases, at least 200 of them distinct, each a call of the public interface, and every public function or method is called |
+| `reference` | The edge and drawn cases, run forward and in reverse, give the same outputs; each output is a literal or a raise of an exception the docstrings name, and at most half the drawn cases raise |
+| `rewrite` | A second model shown only the docstrings and signatures writes the module again, and the rewrite agrees with the candidate on the edge cases and 300 fresh ones. The report keeps the cases it disagrees on |
+| `rules` | A judge model compares the candidate's interface with every library source and every candidate accepted earlier in the run. `same` or `sub-rule` against a source of the eval split or of none rejects it; against a training source it is a duplicate, dropped |
+| `tasks` | The task builder gives 2 verified tasks of each of `bugfix`, `bugfix2` and `trap`, and at least 10 single bugs fall in the failure band, so the module's tasks do not repeat one bug |
+| `contamination` | Those tasks stay at or under `--max_similarity` (default 0.5, the dataset build's bound) against the `--held_out_tasks` files and freshly generated held-out tasks |
+
+The tool adds nothing to the library. It writes each accepted candidate under `<output_dir>/accepted` as a file of `references/` with its validation report, and `summary.json` with the outcomes, the failed checks and the tokens each model used. A model-written module carries its `origin` (`ModuleOrigin`: the service, the drafting model and the rewriting model) and serves the train split only: `ReferenceModule` refuses it in another split. The [dataset build](#training) lists the train rows that come from model-written modules, with their models.
+
+The library's 16 model-written modules were drafted by `deepseek-ai/DeepSeek-V4-Pro-0813` on Nebius Token Factory, with the blind rewrites and the rule judgments by `moonshotai/Kimi-K3.1-Pro`. Of 76 drafted candidates, 24 passed every check, and 3 of those were dropped as sub-rules of others. The coding agent that integrated them (Claude Fable 5.2) then read each of the other 21 in full, reference and generator, and every worked example their docstrings state was run against the reference in a sandbox. That reading rejected 5: a wrong docstring example, two docstrings that contradict their code, a generator that never reaches part of its module, and a skill another kept module already trains. `test_lucide_references_drafted.py` pins the roster, its origin and the docstring examples.
+
+Scenarios have no model-written counterpart: every `dataops` and `blocked` task comes from the procedural scenarios below.
+
+```bash
+python scripts/environments/preparation/draft_lucide_references.py --output_dir <scratch>/drafted \
+    --base_url <endpoint>/v1 --api_key_env <KEY_VARIABLE> --model <drafter> --rewrite_model <rewriter> \
+    --judge_model <judge> --candidates 100 --sandbox_backend modal --held_out_tasks lucide-eval.jsonl
+```
 
 ### Scenario tasks
 

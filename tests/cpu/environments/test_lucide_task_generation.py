@@ -4,14 +4,17 @@ always gives the same task, and a task that does not behave so is refused."""
 
 import dataclasses
 import json
+import random
 import sys
 
 import pytest
 
 from halo.environments.sandbox.factory import build_sandbox
 from halo.environments.tasks.coding.lucide import task_generation
-from halo.environments.tasks.coding.lucide.hidden_tests import CASE_ERROR_PREFIX
+from halo.environments.tasks.coding.lucide.hidden_tests import CASE_ERROR_PREFIX, run_cases
+from halo.environments.tasks.coding.lucide.mutations import apply_mutation, mutation_sites
 from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
+from halo.environments.tasks.coding.lucide.reference_modules import ReferenceModule
 from halo.environments.tasks.coding.lucide.scenario_tasks import BLOCKED, DATAOPS, SCENARIOS
 from halo.environments.tasks.coding.lucide.task_generation import (
     BUGFIX,
@@ -23,6 +26,7 @@ from halo.environments.tasks.coding.lucide.task_generation import (
     _is_reportable,
     build_task,
     build_task_suite,
+    list_detectable_bugs,
     verify_task,
 )
 from halo.environments.tasks.coding.lucide.task_rows import (
@@ -35,6 +39,14 @@ from halo.environments.tasks.coding.lucide.task_rows import (
 from scripts.environments.preparation import generate_lucide_tasks
 
 _BUG_FAMILIES = (BUGFIX, BUGFIX2, TRAP)
+# Its one in-band bug, ``n == 70`` turned into ``n != 70``, asks for a list of 10**12 items on 7, 8 and 9.
+_FILL_SOURCE = '''
+def fill(n):
+    """Return n, for an int 0 <= n <= 9."""
+    if n < 7:
+        return n
+    return len([0] * (n * 10 ** 12 if n == 70 else n))
+'''
 
 
 @pytest.fixture(scope="module")
@@ -47,6 +59,17 @@ def sandbox():
 @pytest.fixture(scope="module")
 def bugfix_task(sandbox):
     return build_task(11, sandbox, family=BUGFIX)
+
+
+def test_a_bug_that_exhausts_memory_is_never_kept(sandbox):
+    """Such a mutant ends in MemoryError or in the probe's timeout depending on the host's load, so the task a seed
+    gives would change with it."""
+    module = ReferenceModule("fill", _FILL_SOURCE, lambda rng: ("fill", (rng.randint(0, 9),)))
+    (flipped,) = [site for site in mutation_sites(_FILL_SOURCE) if site.operator == "eq"]
+    with sandbox.open_session() as session:
+        ran = run_cases(session, module, [("fill", (8,))], timeout=5, source=apply_mutation(_FILL_SOURCE, flipped))
+        assert ran.outputs == (f"{CASE_ERROR_PREFIX}MemoryError",)
+        assert list_detectable_bugs(session, module, random.Random(0)) == []
 
 
 def test_the_family_shares_sum_to_one():

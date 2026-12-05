@@ -84,9 +84,11 @@ def _probe_mutant(
     cases: Sequence[Any],
     expected: Sequence[Any],
 ) -> _Mutant | None:
-    """``None`` when the mutant does not import or does not finish the probe."""
+    """``None`` when the mutant does not import, does not finish the probe, or runs out of memory on a case: a
+    mutant that exhausts memory ends in ``MemoryError`` or in the probe's timeout depending on the host's speed, and
+    keeping it would make the task a seed gives depend on the sandbox's load."""
     outputs = run_cases(session, module, cases, timeout=PROBE_TIMEOUT, source=source).outputs
-    if outputs is None or len(outputs) != len(cases):
+    if outputs is None or len(outputs) != len(cases) or f"{CASE_ERROR_PREFIX}MemoryError" in outputs:
         return None
     return _Mutant(sites, source, outputs, count_failures(expected, outputs) / len(cases))
 
@@ -239,10 +241,11 @@ def _describe_expected_output(expected: Any) -> str:
     return f"should return `{expected!r}`"
 
 
-def _build_bugfix_task(
+def build_module_task(
     session: SandboxSession, module: ReferenceModule, rng: random.Random, family: str, seed: int
 ) -> LucideTask | None:
-    """``None`` when this module yields no task of ``family`` for this draw."""
+    """The bug task of ``family`` (bugfix, bugfix2 or trap) that ``module`` gives for this draw from ``rng``, its bugs
+    probed in ``session``; ``None`` when this draw yields none."""
     two_bugs, trap = family == BUGFIX2, family == TRAP
     cases = draw_cases(module, rng, PROBE_CASES)
     expected = reference_outputs(module, cases)
@@ -355,7 +358,7 @@ def build_task(
     weights = [_site_count(module.name) for module in modules]
     with sandbox.open_session() as session:
         for _ in range(attempts):
-            task = _build_bugfix_task(session, rng.choices(modules, weights=weights)[0], rng, family, seed)
+            task = build_module_task(session, rng.choices(modules, weights=weights)[0], rng, family, seed)
             if task is not None:
                 return task
     raise TaskGenerationError(f"seed {seed}: no {family} task after {attempts} attempts")
@@ -383,18 +386,19 @@ def _verify_file_task(task: LucideTask, sandbox: SandboxExecutor) -> None:
         raise TaskDefect(f"{task.task_id}: " + "; ".join(defects))
 
 
-def verify_task(task: LucideTask, sandbox: SandboxExecutor) -> None:
+def verify_task(task: LucideTask, sandbox: SandboxExecutor, *, module: ReferenceModule | None = None) -> None:
     """Execute ``task`` and raise :class:`TaskDefect` unless it behaves as its family says. A bug task: the starting
     workspace fails the hidden tests and the solution passes them within the time limit; the visible tests fail on
     the buggy code, except a trap's, which pass; and with two bugs, fixing the reported one passes the visible tests
     only. A file task: the expected files are absent at the start and present once the solution is written. A task
-    without a solution has nothing to execute."""
+    without a solution has nothing to execute. ``module`` is the reference a bug task was built from, by default the
+    library's module of the task's name."""
     if task.expected_files is not None:
         _verify_file_task(task, sandbox)
         return
     if task.hidden_module is None:
         return
-    module = REFERENCE_MODULES[task.hidden_module]
+    module = module or REFERENCE_MODULES[task.hidden_module]
     (test_path,) = task.protected
     defects = []
 

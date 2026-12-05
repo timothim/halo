@@ -5,7 +5,8 @@ and a ``test`` split from a ``--split eval`` one, both written by ``generate_luc
 The two files are refused when a file draws on a reference module or scenario outside its split (train for
 ``--train``, eval for ``--test``), when they share a task, a module or scenario, a seed, a prompt or a workspace file's
 content, or when their two most similar tasks pass ``--max_similarity``. The printed summary (rows, tasks,
-families and modules per split, each file's sha256, the nearest tasks, prompts and files) is the separation log.
+families and modules per split, the train rows of model-written modules, each file's sha256, the nearest tasks,
+prompts and files) is the separation log.
 
     python scripts/environments/preparation/build_lucide_dataset.py --train lucide-train.jsonl \\
         --test lucide-eval.jsonl --output_dir data/lucide-tasks
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from datasets import Dataset, DatasetDict
 
+from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 from halo.environments.tasks.coding.lucide.split_overlap import SHINGLE_WORDS, NearestPair, require_separated
 from halo.log import configure_cli_logging
 
@@ -65,6 +67,23 @@ def _describe_split(name: str, rows: list[dict]) -> str:
     )
 
 
+def _describe_model_written(rows: list[dict]) -> str:
+    """The train rows whose reference module a model wrote, per module with its origin: what a dataset card's
+    ``generated_with`` lists."""
+    counts = Counter(row["module"] for row in rows)
+    modules = [REFERENCE_MODULES[name] for name in sorted(counts) if name in REFERENCE_MODULES]
+    written = {module.name: module.origin for module in modules if module.origin is not None}
+    if not written:
+        return "model-written train rows: none"
+    lines = [f"model-written train rows: {sum(counts[name] for name in written)} of {len(rows)}"]
+    lines += [
+        f"  {name}: {counts[name]} rows, drafted by {origin.model} on {origin.service}, "
+        f"blind rewrite by {origin.rewrite_model}"
+        for name, origin in written.items()
+    ]
+    return "\n".join(lines)
+
+
 def main() -> None:
     configure_cli_logging()
     args = parse_args()
@@ -85,6 +104,7 @@ def main() -> None:
     DatasetDict({"train": Dataset.from_list(train), "test": Dataset.from_list(test)}).save_to_disk(str(output))
     print(_describe_split("train", train))
     print(_describe_split("test", test))
+    print(_describe_model_written(train))
     for name, path in (("train", train_path), ("test", test_path)):
         print(f"sha256 {name}: {hashlib.sha256(path.read_bytes()).hexdigest()}  {path}")
     print(f"nearest tasks: {_describe_pair(separation.tasks)}")

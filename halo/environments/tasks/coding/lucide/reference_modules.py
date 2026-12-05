@@ -2,11 +2,11 @@
 
 Each module carries a seeded case generator, hand-picked edge cases and the source of the ``run(mod, case)`` that
 executes one case against it, and serves the train split, the held-out eval split or neither. Cases and outputs are
-built from literals, so they survive ``repr`` -> ``ast.literal_eval``.
+built from literals, so they survive ``repr`` -> ``ast.literal_eval``. A model-written module names its origin.
 """
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -18,6 +18,14 @@ def run(mod, case):
     fname, args = case
     return getattr(mod, fname)(*copy.deepcopy(list(args)))
 """
+# A class module's case ``(class_name, constructor_args, [(method, args), ...])``: the methods' results, in order.
+METHOD_CALLS_RUN_SOURCE = """
+import copy
+def run(mod, case):
+    class_name, arguments, calls = case
+    instance = getattr(mod, class_name)(*copy.deepcopy(list(arguments)))
+    return [getattr(instance, method)(*copy.deepcopy(list(operands))) for method, operands in calls]
+"""
 
 
 def _describe_call(case: Any) -> str:
@@ -25,11 +33,30 @@ def _describe_call(case: Any) -> str:
     return f"{function_name}({', '.join(repr(arg) for arg in args)})"
 
 
+def describe_method_calls(case: Any) -> str:
+    """A case of :data:`METHOD_CALLS_RUN_SOURCE` as the calls it makes: ``Queue(2) then push(1), pop()``."""
+    class_name, arguments, calls = case
+    built = _describe_call((class_name, arguments))
+    return f"{built} then {', '.join(_describe_call(call) for call in calls)}" if calls else built
+
+
+@dataclass(frozen=True)
+class ModuleOrigin:
+    """Who wrote a model-written reference module: the service and model that drafted it, and the model whose blind
+    rewrite from the docstrings alone agreed with it on every validation case."""
+
+    service: str
+    model: str
+    rewrite_model: str
+
+
 @dataclass(frozen=True)
 class ReferenceModule:
     """One reference module: its source, how to draw and run a case, and which split it serves. ``split`` is
     ``None`` for a module in neither split: it shares a rule with a held-out module, and stays in the library only so
-    the rows already generated from it still grade."""
+    the rows already generated from it still grade. ``origin`` is ``None`` for a hand-written module; a model-written
+    one serves the train split only. ``sandboxed_outputs``, set only on a model-written candidate under validation,
+    computes each case's reference result in a sandbox, so the candidate's source never runs in this process."""
 
     name: str
     source: str
@@ -39,6 +66,15 @@ class ReferenceModule:
     describe_case: Callable[[Any], str] = _describe_call
     kind: Literal["functions", "class"] = "functions"
     split: TaskSplit | None = "train"
+    origin: ModuleOrigin | None = None
+    sandboxed_outputs: Callable[[Sequence[Any]], list[Any]] | None = None
+
+    def __post_init__(self) -> None:
+        if self.origin is not None and self.split != "train":
+            raise ValueError(
+                f"reference module {self.name!r} was written by {self.origin.model}, and a model-written module serves "
+                f"the train split only, never {self.split!r}: an evaluation source must be one no model drafted"
+            )
 
     @property
     def filename(self) -> str:
