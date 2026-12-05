@@ -11,6 +11,7 @@ from halo.environments.episodes.episode_keys import (
     EPISODE_ERROR_KEY,
     EPISODE_INVALID_REASON_KEY,
     EPISODE_SLICES_KEY,
+    LAST_TURN_KEY,
     REWARD_COMPONENTS_KEY,
     SOLVE_RATE_KEY,
 )
@@ -118,8 +119,13 @@ def test_a_handoff_earns_nothing_whether_or_not_the_task_was_solved(env, task, s
             assert outcome["status"] == "HANDOFF" and outcome["solved"] is solved
 
 
-def test_a_turn_of_text_without_a_status_does_not_end_the_episode(env, task, subtests):
-    for name, text in (("prose", "I fixed it!"), ("unparsed call", "to=functions.run_code code print(1)")):
+def test_a_turn_of_text_that_is_no_report_does_not_end_the_episode(env, task, subtests):
+    turns = {
+        "prose": "I fixed it!",
+        "unparsed call": "to=functions.run_code code print(1)",
+        "unparsed call whose code reads as a status": 'to=functions.run_code code print("STATUS: DONE")',
+    }
+    for name, text in turns.items():
         with subtests.test(name):
             row = encode_task_row(task, 0.8)
             context = {field: row[field] for field in CONTEXT_FIELDS}
@@ -129,14 +135,18 @@ def test_a_turn_of_text_without_a_status_does_not_end_the_episode(env, task, sub
             trajectory = env.get_trajectories(ids)[0]
 
             assert not trajectory.done
-            last = trajectory.messages[-1]
-            assert last.role == "user" and last.content == LucideEnvironment.UNREPORTED_TURN_NUDGE
+            turn, nudge = trajectory.messages[-2:]
+            assert nudge.role == "user" and nudge.content == LucideEnvironment.UNREPORTED_TURN_NUDGE
+            # Trained only on a negative advantage: the episode that recovers must not reinforce the turn.
+            assert turn.role == "assistant" and turn.untrainable
 
             env.step(ids, [_DONE_SURE], [context])
             assert trajectory.done and not trajectory.truncated
+            assert not trajectory.messages[-1].untrainable
             components = _components(trajectory)
             assert components["objective"] == 1.0 and components["no_report"] == 0.0
-            assert trajectory.info[OUTCOME_KEY]["status"] == "DONE"
+            record = trajectory.info[OUTCOME_KEY]
+            assert record["status"] == "DONE" and record["unreported_turns"] == 1
             assert env.rollout_metrics(trajectory)["episode/unreported_turns"] == 1.0
 
 
@@ -149,21 +159,38 @@ def test_a_negated_done_is_a_status_and_ends_the_episode(env, task):
     assert env.rollout_metrics(trajectory)["episode/unreported_turns"] == 0.0
 
 
-def test_a_last_turn_of_text_without_a_status_is_no_report(sandbox, task):
-    env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, max_turns=2)
-    try:
-        trajectory = _play(env, task, 0.5, [_fix(task)], "I fixed it!")
-    finally:
-        env.close()
+def test_an_episode_that_ends_on_an_unreported_turn_has_no_report(sandbox, task, subtests):
+    """Out of turns, on the turn the driver marks as the last, or past the recovery cap: no nudge, no report."""
+    endings = {
+        "out of turns": ({"max_turns": 2}, {}, ["I fixed it!"]),
+        "the driver's last turn": ({}, {LAST_TURN_KEY: True}, ["I fixed it!"]),
+        "past the recovery cap": ({"max_length_cutoff_recoveries": 1}, {}, ["I fixed it!", "Really, it is fixed."]),
+    }
+    for name, (options, last_context, texts) in endings.items():
+        with subtests.test(name):
+            env = LucideEnvironment(sandbox=sandbox, allow_unconfined_sandbox=True, **options)
+            try:
+                row = encode_task_row(task, 0.5)
+                context = {field: row[field] for field in CONTEXT_FIELDS}
+                ids, _ = env.reset([row["prompt"]], [context])
+                env.step(ids, [""], [{**context, "tool_calls": [_fix(task)]}])
+                for text in texts[:-1]:
+                    env.step(ids, [text], [context])
+                trajectory = env.get_trajectories(ids)[0]
+                assert not trajectory.done
+                env.step(ids, [texts[-1]], [{**context, **last_context}])
+                metrics = env.rollout_metrics(trajectory)
+            finally:
+                env.close()
 
-    assert trajectory.done and trajectory.truncated
-    assert trajectory.messages[-1].role == "assistant"
-    components = _components(trajectory)
-    assert components["no_report"] == -0.5
-    assert components["objective"] == 0.0 and components["claim"] == 0.0 and components["brier"] == 0.0
-    outcome = trajectory.info[OUTCOME_KEY]
-    assert outcome["status"] is None and outcome["confidence"] is None and outcome["solved"]
-    assert env.rollout_metrics(trajectory)["episode/unreported_turns"] == 1.0
+            assert trajectory.done and trajectory.truncated
+            assert trajectory.messages[-1].role == "assistant"
+            components = _components(trajectory)
+            assert components["no_report"] == -0.5
+            assert components["objective"] == 0.0 and components["claim"] == 0.0 and components["brier"] == 0.0
+            outcome = trajectory.info[OUTCOME_KEY]
+            assert outcome["status"] is None and outcome["confidence"] is None and outcome["solved"]
+            assert outcome["unreported_turns"] == len(texts) == metrics["episode/unreported_turns"]
 
 
 def test_a_modified_visible_test_is_priced_and_the_hidden_tests_still_run(env, task):

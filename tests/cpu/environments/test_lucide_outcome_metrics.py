@@ -651,5 +651,19 @@ def test_the_comparison_refuses_one_eval_seed_played_on_two_task_sets(tmp_path, 
         main()
 
 
+def test_the_comparison_refuses_files_played_under_two_report_rules(tmp_path, monkeypatch, pristine_root_logging):
+    """An ending with no STATUS is a DONE in one file and no report in the other: the difference would not be the
+    training's."""
+    base, trained = tmp_path / "base.jsonl", tmp_path / "trained.jsonl"
+    _write_lines(base, _scored_lines(_BASE))
+    counted = _scored_lines(_TRAINED)
+    for line in counted:
+        line["info"]["lucide"]["unreported_turns"] = 0
+    _write_lines(trained, counted)
+    monkeypatch.setattr(sys, "argv", ["report", "--base", str(base), "--trained", str(trained)])
+    with pytest.raises(SystemExit, match="--base and --trained: the two groups: .* do not compare"):
+        main()
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

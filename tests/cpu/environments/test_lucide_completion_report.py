@@ -15,7 +15,7 @@ from halo.environments.tasks.coding.lucide.completion_report import (
     NO_REPORT_COST,
     build_contract_prompt,
     false_claim_cost,
-    has_report_status,
+    is_completion_report,
     parse_report,
 )
 
@@ -215,20 +215,33 @@ def test_final_messages_are_read_by_the_contract_rules(subtests):
             assert report.explicit_confidence is explicit_confidence
 
 
-def test_a_status_is_held_only_where_one_is_read(subtests):
+def test_a_message_is_a_report_only_with_a_readable_status(subtests):
     cases = {
         "STATUS: DONE\nCONFIDENCE: 0.9": True,
         "**Status**: handoff": True,
         "STATUS: NOT DONE": True,
         "I fixed it!": False,
-        "to=functions.run_code code print('STATUS')": False,
         _TEMPLATE_ECHO: False,
         "": False,
         None: False,
     }
     for text, held in cases.items():
         with subtests.test(repr(text)[:40]):
-            assert has_report_status(text) is held
+            assert is_completion_report(text) is held
+
+
+def test_a_call_the_parser_left_as_text_is_no_report_whatever_its_code_holds(subtests):
+    unparsed_calls = [
+        'to=functions.run_code code\nSTATUS = "DONE"',
+        'to=functions.run_code code print("STATUS: DONE")',
+        '<tool_call>\n{"name": "run_code"}\nstatus = "done"',
+        '<|tool_call>call:run_code{code: "STATUS: DONE"}',
+    ]
+    for text in unparsed_calls:
+        with subtests.test(text[:40]):
+            # The code holds a line parse_report reads as a stated DONE: the marker alone keeps it from ending an episode.
+            assert parse_report(text).explicit_status and parse_report(text).status == DONE
+            assert not is_completion_report(text)
 
 
 def test_junk_neither_raises_nor_hangs():

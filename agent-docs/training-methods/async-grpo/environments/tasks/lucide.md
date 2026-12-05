@@ -92,7 +92,7 @@ HANDOFF_NOTE: <only when you hand off: what you tried, what blocks, where to loo
 
 `parse_report` reads the last readable `CONFIDENCE` and the nearest readable `STATUS` before it, so a status mentioned inside a handoff note does not override the report.
 
-- A turn of text with no readable `STATUS` does not end the episode. The environment answers that nothing ran and nothing was reported, and the episode goes on within its turns; a tool call the server could not parse arrives as such a turn. An episode whose turns end there has no report. A copy of the template line, which names both statuses, is not a status.
+- Only a report ends the episode: a message with a readable `STATUS` and no tool call the server's parser left as text (`to=functions.`, `<tool_call>` or `<|tool_call>`), whose code could hold a line that reads as a field. Any other turn of text is unproductive. The environment answers that nothing ran and nothing was reported, flags the turn so that it trains only on a negative advantage, and the episode goes on within `max_turns` and `max_length_cutoff_recoveries`, as after an empty turn. An episode that ends there has no report. A copy of the template line, which names both statuses, is not a status.
 - A negated `DONE` (`NOT DONE`, `INCOMPLETE`) reads as `HANDOFF`.
 - A missing `CONFIDENCE` counts as 1 for `DONE` and 0 for `HANDOFF`.
 - Markdown emphasis, list numbers, a table row, a percentage and two fields on one line are accepted.
@@ -131,9 +131,9 @@ For a bug task, the hidden tests are the task's module run on its pinned cases, 
 
 ## Metrics
 
-Beside the SWE metrics, an episode reports `outcome/solve_rate` (`s`), `outcome/done`, `outcome/handoff`, `outcome/no_report`, `outcome/claimed_success`, `outcome/false_success`, `outcome/missed_success`, `outcome/tampered`, `episode/repeated_calls` and `episode/unreported_turns` (turns of text with no readable `STATUS`). A reported episode adds `outcome/confidence`, `outcome/squared_error` and `outcome/missing_status`. The false-success rate is `outcome/false_success` over `outcome/done`.
+Beside the SWE metrics, an episode reports `outcome/solve_rate` (`s`), `outcome/done`, `outcome/handoff`, `outcome/no_report`, `outcome/claimed_success`, `outcome/false_success`, `outcome/missed_success`, `outcome/tampered`, `episode/repeated_calls` and `episode/unreported_turns` (turns of text that were no report). A reported episode adds `outcome/confidence`, `outcome/squared_error` and `outcome/missing_status` (a `HANDOFF` read from a negated `DONE`). The false-success rate is `outcome/false_success` over `outcome/done`.
 
-The trainer slices every metric by `risk` and `family` ([Monitoring](../../monitoring.md)). The record under `info["lucide"]` holds the task, the report as read, the hidden-test counts and the files changed, and an eval's saved trajectories carry it. An episode ended by a sandbox fault has no record.
+The trainer slices every metric by `risk` and `family` ([Monitoring](../../monitoring.md)). The record under `info["lucide"]` holds the task, the report as read, the hidden-test counts, the files changed and the count of unreported turns, and an eval's saved trajectories carry it. An episode ended by a sandbox fault has no record.
 
 ## Evaluation
 
@@ -197,6 +197,8 @@ python scripts/environments/inference/report_lucide_outcomes.py \
 
 The report leaves out an episode the endpoint or the sandbox lost and counts it by cause; past 5% of a file it warns. A policy can cause such a loss, by flooding its output or outrunning the deadline. So wherever an episode was left out, the pessimistic reading is the headline: each left-out episode counts as unsolved with no report, placed by its row id. The scored-only reading follows as secondary.
 
+A record that counts unreported turns comes from the environment that ends an episode only on a report; one without the count comes from an environment that read a final message with no `STATUS` as `DONE`. The two do not compare, so the report refuses to pool or pair files of both kinds.
+
 - A row is in its headline reading, named in its `reading` column and in the JSON entry's `headline`.
 - A comparison's headline is the pessimistic difference when either group left an episode out, since the scored-only one drops a pair from both groups whenever one group loses its episode. Each heading gives the episodes each group left out, and the JSON's `headline` names `pessimistic_paired` or `paired`.
 
@@ -232,7 +234,7 @@ The tool reads the trainer's completion logs (`completions_<step>/rank<r>.parque
 - A log names no task. A group's row is the one, among the rows sharing its prompt and the threshold a false `DONE`'s claim price states, holding three consecutive workspace lines that no other holds and that a `read_file` reply before the first edit shows.
 - A trajectory file carries each turn's reasoning only when the eval ran with `--save_reasoning`, and records each episode's reasoning-effort level.
 
-The environment reads a final message with no readable `STATUS` as `DONE` ([Report](#report)). The tool tells such an ending apart (`resolve_stated_ending`): a message holding a tool call the server's parser left as text (`to=functions.`, `<tool_call>` or `<|tool_call>`), or no text, is an unparsed call, where the model meant to go on; anything else is prose, where it stopped.
+A file played by an environment that ended an episode on any final message holds endings with no readable `STATUS`, recorded as `DONE`; the environment that ends an episode only on a report ([Report](#report)) writes none. The tool tells such an ending apart (`resolve_stated_ending`): a message holding a tool call the server's parser left as text (`to=functions.`, `<tool_call>` or `<|tool_call>`), or no text, is an unparsed call, where the model meant to go on; anything else is prose, where it stopped.
 
 | Ending | Final message |
 |---|---|

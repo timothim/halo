@@ -39,7 +39,7 @@ environment_kwargs:
   # for what it reserves: half a core and 1 GiB each, not the backend's 4 cores and 8 GiB
   sandbox_options: {cpu: 0.5, memory_mb: 1024, max_concurrency: 1, compile_memory_limit_mb: 1024}
   max_tool_calls_per_turn: 3  # extras are dropped unrun, so one turn adds at most three observations to the context
-  max_length_cutoff_recoveries: 2  # the third cut or empty turn ends the episode truncated, which lucide prices as no report
+  max_length_cutoff_recoveries: 4  # cut, empty and unreported turns together: the fifth ends the episode, with no report
 
 # --- Rewards ---
 # The environment prices the report: 1 for a true DONE, -t/(1-t) for a false one, 0 for a HANDOFF, a Brier term on the

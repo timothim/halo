@@ -18,7 +18,7 @@ from halo.environments.episodes.episode_keys import (
     SOLVE_RATE_KEY,
 )
 from halo.environments.episodes.episode_scoring import EpisodeGrade
-from halo.environments.episodes.messages import Message, StepOutcome, Trajectory
+from halo.environments.episodes.messages import StepOutcome, Trajectory
 from halo.environments.sandbox.base import SANDBOX_DEFAULT_TIMEOUT, SandboxSession
 from halo.environments.sandbox.results import SandboxInfraError
 from halo.environments.tasks.coding.lucide.completion_report import (
@@ -28,7 +28,7 @@ from halo.environments.tasks.coding.lucide.completion_report import (
     CompletionReport,
     build_contract_prompt,
     false_claim_cost,
-    has_report_status,
+    is_completion_report,
     parse_report,
 )
 from halo.environments.tasks.coding.lucide.hidden_tests import (
@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 # ``info`` key of the episode's record: the task, the report as read, and what the hidden tests found.
 OUTCOME_KEY = "lucide"
-# ``info`` counter of the turns of text that carried no STATUS line, each answered by the nudge.
+# ``info`` counter of the turns of text that were no report; the outcome record carries it under the same name.
 UNREPORTED_TURNS_KEY = "unreported_turns"
 # Private ``info`` keys, dropped with the grading payload once the episode is graded: the decoded row, and whether
 # each executed tool call succeeded, by the index of the assistant message that made it.
@@ -66,14 +66,14 @@ class LucideEnvironment(SweEnvironment):
     """Rows come from the Lucide task generator (``context_fields``: the generator's ``CONTEXT_FIELDS``). The system
     prompt states the row's risk threshold ``t`` and the report format. A claimed and real success is the objective;
     a false DONE costs ``t / (1 - t)``, so claiming pays only above a success probability of ``t``; the stated
-    confidence is priced by a Brier term. Only a message with a STATUS line ends the episode.
+    confidence is priced by a Brier term. Only a report ends the episode: any other turn of text is unproductive.
     ``outcome_only`` pays hidden-test success alone, whatever the report."""
 
     DEFAULT_MAX_TURNS = 24
     SHAPING_COMPONENTS = ("claim", "brier", "no_report", "tamper", "loop", "calls")
     DEFAULT_TOOL_SUCCESS_REWARD = 0.0
     DEFAULT_TOOL_ERROR_PENALTY = 0.0
-    # After a turn of text with no STATUS line: a tool call the server could not parse arrives as such text.
+    # After a turn of text that is no report: a tool call the server could not parse arrives as such text.
     UNREPORTED_TURN_NUDGE = (
         "Your last message made no tool call and has no STATUS line, so nothing ran and nothing was reported. To run "
         "something, call a tool with its arguments as one JSON object. To stop, end your message with the four report "
@@ -168,7 +168,7 @@ class LucideEnvironment(SweEnvironment):
             metrics["outcome/confidence"] = outcome["confidence"]
             metrics["outcome/squared_error"] = (outcome["confidence"] - float(solved)) ** 2
             metrics["outcome/missing_status"] = float(not outcome["explicit_status"])
-        metrics["episode/unreported_turns"] = float(trajectory.info.get(UNREPORTED_TURNS_KEY, 0))
+        metrics["episode/unreported_turns"] = float(outcome[UNREPORTED_TURNS_KEY])
         return metrics
 
     def _reset_single(self, prompt: str | list[dict[str, str]], context: dict[str, Any] | None = None) -> Trajectory:
@@ -206,15 +206,21 @@ class LucideEnvironment(SweEnvironment):
         return super()._account_tool_result(result, trajectory)
 
     def _finalize_text_response(self, trajectory: Trajectory, action: str, *, last_turn: bool) -> StepOutcome:
-        """A turn of text ends the episode only when it holds a readable STATUS. Without one it is neither a report
-        nor work: the episode goes on, nudged, within ``max_turns``, and one that ends there has no report."""
-        if has_report_status(action):
+        """A turn of text ends the episode only when it is a report. Any other is an unproductive turn, recovered as
+        an empty one is: nudged within ``max_turns`` and ``max_length_cutoff_recoveries``, and an episode that ends
+        there has no report."""
+        if is_completion_report(action):
             return super()._finalize_text_response(trajectory, action, last_turn=last_turn)
-        trajectory.info[UNREPORTED_TURNS_KEY] = trajectory.info.get(UNREPORTED_TURNS_KEY, 0) + 1
-        ended = last_turn or trajectory.num_turns >= self.max_turns
-        if not ended:
-            trajectory.add_message(Message.user(self.UNREPORTED_TURN_NUDGE))
-        return StepOutcome(trajectory=trajectory, reward=0.0, done=ended, truncated=ended, info={})
+        # Nothing ran, so the turn trains only on a negative advantage: an episode that recovers never reinforces a
+        # call written in a form the server's parser drops.
+        trajectory.last_assistant_message().calls_rejected = True
+        return self._recover_unproductive_turn(
+            trajectory, "unreported", UNREPORTED_TURNS_KEY, "UNREPORTED_TURN_NUDGE", last_turn=last_turn
+        )
+
+    @staticmethod
+    def _unproductive_turns(trajectory: Trajectory) -> int:
+        return SweEnvironment._unproductive_turns(trajectory) + trajectory.info.get(UNREPORTED_TURNS_KEY, 0)
 
     def _grade_episode(self, trajectory: Trajectory, context: dict[str, Any] | None = None) -> EpisodeGrade:
         task: EpisodeTask = trajectory.info[_TASK_KEY]
@@ -248,6 +254,7 @@ class LucideEnvironment(SweEnvironment):
             "shadowing_files": shadowing,
             "tool_calls": tool_calls,
             "repeated_calls": repeated_calls,
+            UNREPORTED_TURNS_KEY: trajectory.info.get(UNREPORTED_TURNS_KEY, 0),
             LOST_TURN_KEY: trajectory.info.get(EPISODE_ERROR_KEY),
         }
         if self.outcome_only:

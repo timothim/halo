@@ -22,6 +22,7 @@ from halo.environments.tasks.coding.lucide.trajectory_outcomes import (
     merge_task_sets,
     merge_trajectory_outcomes,
     read_trajectory_outcomes,
+    resolve_report_rule,
 )
 
 logger = logging.getLogger(__name__)
@@ -280,11 +281,13 @@ def compare_trajectory_files(
     out, the headline difference is the pessimistic reading's, which keeps the pairs a left-out episode would drop,
     and the scored-only difference follows as secondary. The JSON report holds ``base``, ``trained``, ``paired``,
     ``pessimistic_paired`` and ``headline``, the key of the headline difference, and is written to ``output_path``
-    when given. Exits when the groups share no pair, or played one eval seed on different task sets: the same task
-    id would then name different tasks."""
+    when given. Exits when the groups share no pair, played one eval seed on different task sets (the same task id
+    would then name different tasks), or were played by environments that end an episode on different rules
+    (:func:`resolve_report_rule`)."""
     groups = {"base": _merge(_read_files(base).values()), "trained": _merge(_read_files(trained).values())}
     try:
         merge_task_sets(outcomes.task_sets for outcomes in groups.values())
+        resolve_report_rule("the two groups", (outcomes.report_required for outcomes in groups.values()))
     except ValueError as error:
         raise SystemExit(f"--base and --trained: {error}") from error
     readings = {label: _summarize(outcomes, resamples, seed) for label, outcomes in groups.items()}

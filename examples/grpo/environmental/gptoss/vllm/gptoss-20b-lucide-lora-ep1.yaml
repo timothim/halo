@@ -51,7 +51,7 @@ environment_kwargs:
   # for what it reserves: half a core and 1 GiB each, not the backend's 4 cores and 8 GiB
   sandbox_options: {cpu: 0.5, memory_mb: 1024, max_concurrency: 1, compile_memory_limit_mb: 1024}
   max_tool_calls_per_turn: 1  # gpt_oss_text extracts only a turn's first call, and the turn stops at its <|call|>
-  max_length_cutoff_recoveries: 2  # the third cut or empty turn ends the episode truncated, which lucide prices as no report
+  max_length_cutoff_recoveries: 4  # cut, empty and unreported turns together: the fifth ends the episode, with no report
   reasoning_effort: medium   # gpt-oss always reasons; medium is its template's default level, low the cheaper one
 
 # --- Rewards ---

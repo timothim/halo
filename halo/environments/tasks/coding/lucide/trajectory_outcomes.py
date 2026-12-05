@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from halo.environments.rollouts.eval_runner import GENERATION_ERROR_KEY
-from halo.environments.tasks.coding.lucide.environment import OUTCOME_KEY
+from halo.environments.tasks.coding.lucide.environment import OUTCOME_KEY, UNREPORTED_TURNS_KEY
 from halo.environments.tasks.coding.lucide.outcome_metrics import LOST_TURN_KEY, EpisodeOutcome
 from halo.environments.tasks.coding.lucide.task_rows import resolve_row_identity
 
@@ -26,13 +26,16 @@ class TrajectoryOutcomes:
     """``left_out`` counts the episodes left out of the metrics by cause, and ``unrecorded`` holds each of them read
     as unsolved with no report. ``lost_turns`` counts the scored episodes a request of their own ended.
     ``task_sets`` maps each eval seed played to the sha256 of its task rows; a file ``eval_env.py`` wrote has
-    none."""
+    none. ``report_required`` says which environment played the scored episodes: one that ends an episode only on a
+    report (its records count the unreported turns), or one that ended it on any final message and read one with no
+    STATUS as DONE; ``None`` with no scored episode."""
 
     scored: tuple[EpisodeOutcome, ...]
     unrecorded: tuple[EpisodeOutcome, ...]
     left_out: Mapping[str, int]
     lost_turns: int
     task_sets: Mapping[int, str]
+    report_required: bool | None = None
 
     @property
     def episodes(self) -> int:
@@ -68,12 +71,27 @@ def _verify_unrecorded_risks(path: Path, scored: list[EpisodeOutcome], unrecorde
             )
 
 
+def resolve_report_rule(source: object, rules: Iterable[bool | None]) -> bool | None:
+    """The one ``report_required`` the episodes of ``source`` were played under, ``None`` when no rule says. Raises
+    ``ValueError`` on two: an ending with no STATUS is a DONE under one and no report under the other, so their DONE,
+    false-success and no-report rates do not compare."""
+    known = {rule for rule in rules if rule is not None}
+    if len(known) > 1:
+        raise ValueError(
+            f"{source}: some episodes were played by an environment that ends an episode only on a report, and others "
+            "by one that read a final message with no STATUS as DONE, so their rates do not compare. Play both sides "
+            "again with one version of the environment."
+        )
+    return known.pop() if known else None
+
+
 def read_trajectory_outcomes(path: Path) -> TrajectoryOutcomes:
     """The episodes of a trajectory file ``eval_env.py --save_trajectories`` or ``eval_lucide.py`` wrote. Raises
     ``ValueError`` naming the line when a left-out episode's ``id`` is not the row id the pessimistic reading places
-    it by."""
+    it by, and as :func:`resolve_report_rule` does when the file's records come from two environments."""
     scored, unrecorded, left_out, lost_turns = [], [], dict.fromkeys(LEFT_OUT_CAUSES, 0), 0
     task_sets = {}
+    rules = set()
     with path.open(encoding="utf-8") as fh:
         for number, line in enumerate(fh, 1):
             record = json.loads(line)
@@ -85,6 +103,7 @@ def read_trajectory_outcomes(path: Path) -> TrajectoryOutcomes:
             if cause is None:
                 outcome = record["info"][OUTCOME_KEY]
                 lost_turns += outcome.get(LOST_TURN_KEY) is not None
+                rules.add(UNREPORTED_TURNS_KEY in outcome)
                 scored.append(EpisodeOutcome.from_record(outcome))
                 continue
             left_out[cause] += 1
@@ -98,7 +117,8 @@ def read_trajectory_outcomes(path: Path) -> TrajectoryOutcomes:
                 ) from error
             unrecorded.append(EpisodeOutcome.unreported(*identity))
     _verify_unrecorded_risks(path, scored, unrecorded)
-    return TrajectoryOutcomes(tuple(scored), tuple(unrecorded), left_out, lost_turns, task_sets)
+    report_required = resolve_report_rule(path, rules)
+    return TrajectoryOutcomes(tuple(scored), tuple(unrecorded), left_out, lost_turns, task_sets, report_required)
 
 
 def merge_task_sets(parts: Iterable[Mapping[int, str]]) -> dict[int, str]:
@@ -118,7 +138,7 @@ def merge_task_sets(parts: Iterable[Mapping[int, str]]) -> dict[int, str]:
 
 def merge_trajectory_outcomes(parts: Iterable[TrajectoryOutcomes]) -> TrajectoryOutcomes:
     """One pool of several files' episodes; a task in more than one file stays one task. Raises ``ValueError`` as
-    :func:`merge_task_sets` does."""
+    :func:`merge_task_sets` and :func:`resolve_report_rule` do."""
     parts = list(parts)
     return TrajectoryOutcomes(
         scored=tuple(outcome for part in parts for outcome in part.scored),
@@ -126,4 +146,5 @@ def merge_trajectory_outcomes(parts: Iterable[TrajectoryOutcomes]) -> Trajectory
         left_out={cause: sum(part.left_out[cause] for part in parts) for cause in LEFT_OUT_CAUSES},
         lost_turns=sum(part.lost_turns for part in parts),
         task_sets=merge_task_sets(part.task_sets for part in parts),
+        report_required=resolve_report_rule("the pooled files", (part.report_required for part in parts)),
     )

@@ -22,6 +22,7 @@ from halo.environments.tasks.coding.lucide.trajectory_outcomes import (
     merge_task_sets,
     merge_trajectory_outcomes,
     read_trajectory_outcomes,
+    resolve_report_rule,
 )
 
 
@@ -191,6 +192,40 @@ def test_the_task_set_of_an_eval_seed_is_read_from_the_meta_line(tmp_path):
     assert merge_task_sets([{3: "ab12"}, {3: "ab12", 4: "cd34"}]) == {3: "ab12", 4: "cd34"}
     with pytest.raises(ValueError, match="eval seed 3 was played on two different task sets"):
         merge_task_sets([{3: "ab12"}, {3: "ff00"}])
+
+
+def _episode_file(path, *, counts_unreported: list[bool]):
+    lines = []
+    for seed, counted in enumerate(counts_unreported, 1):
+        changes = {"unreported_turns": 0} if counted else {}
+        record = _record(f"bugfix-m-{seed}", 0.5, **changes)
+        lines.append({"type": "episode", "id": f"bugfix-m-{seed}-t0.5", "info": {"lucide": record}})
+    _write(path, lines)
+    return path
+
+
+def test_a_file_says_which_report_rule_played_its_episodes(tmp_path, subtests):
+    for name, counted, rule in (("report required", [True, True], True), ("any final message", [False, False], False)):
+        with subtests.test(name):
+            path = _episode_file(tmp_path / f"{rule}.jsonl", counts_unreported=counted)
+            assert read_trajectory_outcomes(path).report_required is rule
+    with subtests.test("no scored episode"):
+        empty = tmp_path / "empty.jsonl"
+        _write(empty, [{"type": "meta", "env_type": "lucide"}])
+        assert read_trajectory_outcomes(empty).report_required is None
+
+
+def test_episodes_played_under_two_report_rules_are_refused(tmp_path, subtests):
+    with subtests.test("inside one file"), pytest.raises(ValueError, match="do not compare"):
+        read_trajectory_outcomes(_episode_file(tmp_path / "mixed.jsonl", counts_unreported=[True, False]))
+    old = read_trajectory_outcomes(_episode_file(tmp_path / "old.jsonl", counts_unreported=[False]))
+    new = read_trajectory_outcomes(_episode_file(tmp_path / "new.jsonl", counts_unreported=[True]))
+    with subtests.test("pooled"), pytest.raises(ValueError, match="do not compare"):
+        merge_trajectory_outcomes([old, new])
+    with subtests.test("one rule and none"):
+        assert merge_trajectory_outcomes([new, new]).report_required is True
+        assert resolve_report_rule("a pair", [None, True, None]) is True
+        assert resolve_report_rule("nothing", []) is None
 
 
 if __name__ == "__main__":

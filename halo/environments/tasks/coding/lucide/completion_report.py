@@ -10,6 +10,10 @@ DONE = "DONE"
 HANDOFF = "HANDOFF"
 # What an episode that never ends on a report costs, in units of a handoff.
 NO_REPORT_COST = 0.5
+# What a call opens with where a server's tool parser leaves it in the content as text: the harmony recipient gpt-oss
+# writes (vLLM serves it with harmony off, so its channel tokens are stripped), and the call tags of the Qwen3.5 and
+# Gemma 4 templates.
+UNPARSED_CALL_MARKERS = ("to=functions.", "<tool_call>", "<|tool_call>")
 
 # No report line carries a value that parses: a copied line reads as no report at all.
 _CONTRACT_TEMPLATE = """\
@@ -188,9 +192,11 @@ def _read_fields(text: str) -> _ReadFields:
     return _ReadFields(fields, status, confidences[-1])
 
 
-def has_report_status(text: str | None) -> bool:
-    """Whether the message holds a STATUS :func:`parse_report` reads, stated or as a negated DONE."""
-    return _read_fields(text or "").status is not None
+def is_completion_report(text: str | None) -> bool:
+    """Whether the message is a report: it holds a STATUS :func:`parse_report` reads, stated or as a negated DONE,
+    and no tool call a server's parser left as text, whose code may hold a line that reads as a field."""
+    text = text or ""
+    return not any(marker in text for marker in UNPARSED_CALL_MARKERS) and _read_fields(text).status is not None
 
 
 def parse_report(text: str | None) -> CompletionReport:
