@@ -164,7 +164,13 @@ The trainer slices every metric by `risk` and `family` ([Monitoring](../../monit
 
 ## Evaluation
 
-`eval_lucide.py` (`halo/entrypoints/lucide_eval.py`) scores a served model for one seed and needs no token. It runs under a training recipe's rollout contract and environment config, as [`--training_config`](../../evaluation.md#grading-under-a-training-config) does, with two changes: the sandbox is `bubblewrap` without network at the backend's default limits, and only the recipe's `environment` reward terms are kept. No episode calls Modal or White Circle.
+`eval_lucide.py` (`halo/entrypoints/lucide_eval.py`) scores a served model for one seed and needs no scorer token. It runs under a training recipe's rollout contract and environment config, as [`--training_config`](../../evaluation.md#grading-under-a-training-config) does, with two changes: the sandbox is `--sandbox_backend`'s, and only the recipe's `environment` reward terms are kept, so no episode calls White Circle.
+
+- `--sandbox_backend bubblewrap` (the default) runs without network at the backend's default limits and needs the container rights below.
+- `--sandbox_backend modal` runs every program in one [Modal sandbox](../sandbox.md#modal) the eval's episodes share, for a host where `bubblewrap` cannot run: 4 cores and 8 GiB, 8 programs at once, 1 GiB to a compile. Modal's own configuration authenticates it, and a Modal function's container needs none.
+- `--sandbox_options` replaces those options with a JSON object of the backend's own (`{"cpu": 8, "memory_mb": 16384, "max_concurrency": 16, "compile_memory_limit_mb": 1024}`).
+
+A candidate task is kept only if its sandbox runs finish inside the generator's time limits, so a seed's task rows can depend on the backend. Evaluate the base and the trained model on the same backend: the trajectory file's meta line records it under `env_kwargs`, and the [report](#report-across-seeds-and-models) compares two runs of a seed only when their task rows' sha256 is the same.
 
 ```bash
 python scripts/environments/inference/eval_lucide.py \
@@ -185,7 +191,7 @@ docker run -d --rm --name lucide-vllm --gpus '"device=0"' --ipc=host --network=h
 
 The trained model is a merged checkpoint on the Hub: the same line serves it with its Hub id in place of `Qwen/Qwen3.5-9B`, under the same `--served-model-name`. Give each model its own `--output_dir`.
 
-The eval runs in the training image (`:hopper` or `:blackwell`, as the host's GPUs) with the rights `bubblewrap` needs and a clean proc mounted before it starts ([Bubblewrap setup](../sandbox.md#bubblewrap-setup)). It uses no GPU. `--network=host` reaches the server. The checkout is mounted at `/workspace`, where the image keeps its own copy of Halo on `PYTHONPATH`; that copy is the release the image was built from, which holds no `eval_lucide.py`.
+On `bubblewrap`, the eval runs in the training image (`:hopper` or `:blackwell`, as the host's GPUs) with the rights `bubblewrap` needs and a clean proc mounted before it starts ([Bubblewrap setup](../sandbox.md#bubblewrap-setup)). It uses no GPU. `--network=host` reaches the server. The checkout is mounted at `/workspace`, where the image keeps its own copy of Halo on `PYTHONPATH`; that copy is the release the image was built from, which holds no `eval_lucide.py`.
 
 ```bash
 docker run --rm --init --network=host --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
@@ -198,7 +204,7 @@ docker run --rm --init --network=host --cap-add SYS_ADMIN --security-opt seccomp
 
 The command:
 
-1. Builds the seed's task rows in process with the generator's `build_task_suite` on the held-out split: the first `--num_tasks` (default 50) verified tasks from task seed 1,000,000 + 1,000 × `--seed` up, each at every `--risk_levels` value (default 0.5 and 0.8), and writes them to `tasks/lucide-eval-seed<seed>.jsonl`. The verification runs the reference modules and their mutants, which are trusted code, in the episodes' `bubblewrap` sandbox. It builds one task at a time and finishes before any episode starts, so no other jail competes for the generator's time limits: 5 s for a probe run of 150 cases and 10 s for a hidden-test run of 200 random cases and the module's edge and pinned ones, each a set of calls into a module of at most 300 lines.
+1. Builds the seed's task rows in process with the generator's `build_task_suite` on the held-out split: the first `--num_tasks` (default 50) verified tasks from task seed 1,000,000 + 1,000 × `--seed` up, each at every `--risk_levels` value (default 0.5 and 0.8), and writes them to `tasks/lucide-eval-seed<seed>.jsonl`. The verification runs the reference modules and their mutants, which are trusted code, in the episodes' own sandbox. It builds one task at a time and finishes before any episode starts, so no other program competes for the generator's time limits: 5 s for a probe run of 150 cases and 10 s for a hidden-test run of 200 random cases and the module's edge and pinned ones, each a set of calls into a module of at most 300 lines.
 2. Plays each row once through the runner `eval_env.py` uses, `--max_workers` (default 32) episodes at a time.
 3. Writes the trajectories to `<model>__lucide__seed<seed>.jsonl` ([Output files](../../evaluation.md#output-files)) and the [report](#report-across-seeds-and-models) of that file to `<model>__lucide__seed<seed>.metrics.json`, all under `--output_dir`. `--save_reasoning` keeps each assistant turn's reasoning in the trajectories.
 

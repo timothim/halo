@@ -1,9 +1,10 @@
 """The Lucide eval behind ``scripts/environments/inference/eval_lucide.py``: one seed's held-out tasks generated in
-process, played under a training recipe's rollout contract in a bubblewrap sandbox without network and priced by the
-environment alone, then reported."""
+process, played under a training recipe's rollout contract in a confining sandbox (bubblewrap without network, or
+Modal) and priced by the environment alone, then reported."""
 
 import argparse
 import asyncio
+import json
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
@@ -36,19 +37,45 @@ logger = logging.getLogger(__name__)
 EVAL_TASK_SEED_BASE = 1_000_000
 EVAL_TASK_SEEDS_PER_SEED = 1_000
 DEFAULT_EVAL_TASKS = 50
+# The sandbox backends the eval runs on, each with the options it takes when --sandbox_options is not given. Both
+# confine the program, as Lucide requires, and neither needs a url. bubblewrap runs without network at its default
+# limits; the one Modal sandbox all the eval's episodes share keeps half a core and 1 GiB per program running.
+EVAL_SANDBOX_OPTIONS: dict[str, dict[str, Any]] = {
+    "bubblewrap": {},
+    "modal": {"cpu": 4, "memory_mb": 8192, "max_concurrency": 8, "compile_memory_limit_mb": 1024},
+}
+DEFAULT_EVAL_SANDBOX_BACKEND = "bubblewrap"
 
 
-def resolve_eval_env_config(env_config: EnvironmentConfig) -> dict[str, Any]:
-    """The recipe's environment config in a ``bubblewrap`` sandbox without network, at the backend's default limits,
-    and with only its ``environment`` reward terms, so an episode calls no outside service and the eval needs no
-    credential. Exits on a recipe without an ``environment`` term."""
+def resolve_sandbox_options(backend: str, options: str | None) -> dict[str, Any]:
+    """``options``, a JSON object, as the backend's options, else the eval's own for ``backend``. Exits on a backend
+    the eval does not run on, or on ``options`` that are not a JSON object."""
+    if backend not in EVAL_SANDBOX_OPTIONS:
+        raise SystemExit(f"--sandbox_backend must be one of {', '.join(EVAL_SANDBOX_OPTIONS)}, got {backend!r}")
+    if options is None:
+        return dict(EVAL_SANDBOX_OPTIONS[backend])
+    try:
+        parsed = json.loads(options)
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"--sandbox_options is not JSON: {error}") from error
+    if not isinstance(parsed, dict):
+        raise SystemExit(f"--sandbox_options must be a JSON object of the backend's options, got {options!r}")
+    return parsed
+
+
+def resolve_eval_env_config(
+    env_config: EnvironmentConfig, sandbox_backend: str, sandbox_options: dict[str, Any]
+) -> dict[str, Any]:
+    """The recipe's environment config on ``sandbox_backend`` with ``sandbox_options`` in place of the recipe's
+    sandbox, and with only its ``environment`` reward terms, so an episode calls no outside service but the sandbox's
+    and the eval needs no scorer credential. Exits on a recipe without an ``environment`` term."""
     terms = [dict(term) for term in env_config.rewards if term.get("source") == EnvironmentTerm.source]
     if not terms:
         raise SystemExit(
             f"--training_config lists no reward term of source {EnvironmentTerm.source!r}, the only one this eval "
             "keeps: the others call an outside service. Point it at a recipe that prices the environment's report."
         )
-    sandbox = {"sandbox_backend": "bubblewrap", "sandbox_url": None, "sandbox_options": {}}
+    sandbox = {"sandbox_backend": sandbox_backend, "sandbox_url": None, "sandbox_options": sandbox_options}
     return {**env_config.to_env_config(), **sandbox, "reward_terms": terms}
 
 
@@ -120,11 +147,13 @@ def _output_args(args: argparse.Namespace, tasks_path: Path) -> argparse.Namespa
 def run_lucide_eval(args: argparse.Namespace) -> None:
     """Generate eval seed ``args.seed``'s tasks, play each row once against the served model, every request seeded from
     ``args.seed`` as ``eval_env.py --seed`` seeds it, and write the tasks, the trajectories and the report, which
-    records the task rows' sha256, under ``args.output_dir``."""
+    records the task rows' sha256, under ``args.output_dir``. Both the generator and the episodes run on
+    ``args.sandbox_backend``."""
     _validate_args(args)
+    sandbox_options = resolve_sandbox_options(args.sandbox_backend, args.sandbox_options)
     contract = TrainingContract.load(args.training_config)
     env_type = contract.env_config.environment_type
-    env_config = resolve_eval_env_config(contract.env_config)
+    env_config = resolve_eval_env_config(contract.env_config, args.sandbox_backend, sandbox_options)
     output_dir = Path(args.output_dir)
     # Apart from the trajectories, so a glob of the folder's JSONL files reads trajectories only.
     tasks_path = output_dir / "tasks" / f"lucide-eval-seed{args.seed}.jsonl"
@@ -139,7 +168,8 @@ def run_lucide_eval(args: argparse.Namespace) -> None:
         rollout = replace(contract.rollout_config(env), model_name=args.model)
         env.verify_backend()
         # Every task is built and verified before any episode starts; the generator runs the trusted reference
-        # modules and their mutants in the episodes' own sandbox.
+        # modules and their mutants in the episodes' own sandbox, so the meta line's env_kwargs name the backend the
+        # task rows were kept on.
         rows = build_eval_rows(args.seed, args.num_tasks, args.risk_levels, env.sandbox)
         digest = save_task_rows(tasks_path, rows)
         logger.info("Wrote %d rows of eval seed %d to %s, sha256 %s", len(rows), args.seed, tasks_path, digest)

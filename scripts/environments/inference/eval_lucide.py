@@ -1,20 +1,25 @@
 #!/usr/bin/env python
-"""Score a served model on Lucide for one seed, with no token. The seed's held-out tasks are generated in process,
-each is played once at every risk threshold under the training recipe's rollout contract in a bubblewrap sandbox
-without network, and the environment alone prices the reports: the recipe's other reward terms, which call outside
-services, are dropped. Writes the task rows, the trajectories and the report under --output_dir.
+"""Score a served model on Lucide for one seed, with no scorer token. The seed's held-out tasks are generated in
+process, each is played once at every risk threshold under the training recipe's rollout contract in a confining
+sandbox (bubblewrap without network, or Modal), and the environment alone prices the reports: the recipe's other
+reward terms, which call outside services, are dropped. Writes the task rows, the trajectories and the report under
+--output_dir.
 
     python scripts/environments/inference/eval_lucide.py \\
         --training_config examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml \\
         --model <served-name> --seed 1 --output_dir <scratch>/lucide-eval/base
 
-Compare a base and a trained model over their seeds with report_lucide_outcomes.py --base ... --trained ....
+Compare a base and a trained model over their seeds, played on one sandbox backend, with
+report_lucide_outcomes.py --base ... --trained ....
 """
 
 import argparse
+import json
 
 from halo.entrypoints.lucide_eval import (
+    DEFAULT_EVAL_SANDBOX_BACKEND,
     DEFAULT_EVAL_TASKS,
+    EVAL_SANDBOX_OPTIONS,
     EVAL_TASK_SEED_BASE,
     EVAL_TASK_SEEDS_PER_SEED,
     run_lucide_eval,
@@ -32,7 +37,22 @@ def parse_args() -> argparse.Namespace:
         required=True,
         help="Lucide training YAML: its rollout contract (chat-template variables, stop tokens, reasoning cap, "
         "episode output budget, sampling) and environment config become the eval's, its sandbox replaced by "
-        "bubblewrap without network and its reward terms cut to its environment ones.",
+        "--sandbox_backend and its reward terms cut to its environment ones.",
+    )
+    p.add_argument(
+        "--sandbox_backend",
+        choices=tuple(EVAL_SANDBOX_OPTIONS),
+        default=DEFAULT_EVAL_SANDBOX_BACKEND,
+        help="Sandbox that verifies the generated tasks and runs every episode's programs (default: %(default)s, "
+        "without network; modal authenticates with Modal's own configuration). The task rows a seed yields can "
+        "depend on it, so play the models you compare on one backend.",
+    )
+    p.add_argument(
+        "--sandbox_options",
+        default=None,
+        help="JSON object of the backend's options, in place of the eval's own: "
+        + "; ".join(f"{backend} {json.dumps(options)}" for backend, options in EVAL_SANDBOX_OPTIONS.items())
+        + ".",
     )
     p.add_argument(
         "--seed",

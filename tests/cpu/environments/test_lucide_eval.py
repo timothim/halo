@@ -1,23 +1,28 @@
 #!/usr/bin/env python
 """``eval_lucide.py``'s driver: the seed alone fixes the held-out task set and seeds the requests, and the environment
-it builds from a training recipe runs in bubblewrap without network on the environment's own reward terms, so it needs
-no credential."""
+it builds from a training recipe runs on the chosen confining sandbox backend, which also verifies the generated tasks,
+on the environment's own reward terms, so it needs no scorer credential."""
 
 import argparse
 import dataclasses
 import json
+import sys
 
 import pytest
 
 from halo.entrypoints import lucide_eval
 from halo.entrypoints.eval_contract import TrainingContract
 from halo.environments.rollout_config import RolloutConfig
+from halo.environments.sandbox import factory
+from halo.environments.sandbox.base import SandboxExecutor
 from halo.environments.sandbox.factory import build_sandbox
+from halo.environments.tasks.coding.lucide.environment import LucideEnvironment
 from halo.environments.tasks.coding.lucide.reference_library import REFERENCE_MODULES
 from halo.environments.tasks.coding.lucide.scenario_tasks import SCENARIOS
 from halo.environments.tasks.coding.lucide.task_rows import CONTEXT_FIELDS, LucideTask, save_task_rows
 from halo.environments.tasks.coding.lucide.trajectory_outcomes import EVAL_SEED_KEY
 from halo.rewards.terms import ENVIRONMENT_REWARD_SOURCES, EnvironmentTerm, parse_reward_terms
+from scripts.environments.inference import eval_lucide
 from tests.common.repo import REPO_ROOT
 
 _RECIPE = REPO_ROOT / "examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml"
@@ -25,6 +30,22 @@ _RECIPE = REPO_ROOT / "examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucid
 
 class _StopBuild(Exception):
     pass
+
+
+class _RecordingExecutor(SandboxExecutor):
+    """Stands in for a confining backend: keeps the options it was built with and runs nothing."""
+
+    isolated = True
+
+    def __init__(self, **options):
+        self.options = options
+        self.closed = False
+
+    def open_session(self):
+        raise AssertionError("no program runs in this test")
+
+    def close(self):
+        self.closed = True
 
 
 @pytest.fixture(scope="module")
@@ -51,19 +72,25 @@ def _args(tmp_path, **overrides) -> argparse.Namespace:
         "max_workers": 2,
         "save_reasoning": False,
         "output_dir": str(tmp_path / "eval"),
+        "sandbox_backend": "bubblewrap",
+        "sandbox_options": None,
     }
     return argparse.Namespace(**{**flags, **overrides})
 
 
-def test_the_recipe_runs_in_bubblewrap_on_its_environment_terms_alone(contract):
+def test_the_recipe_runs_on_the_chosen_sandbox_on_its_environment_terms_alone(contract):
     trained = contract.env_config.to_env_config()
     assert trained["sandbox_backend"] == "modal" and trained["sandbox_options"], "the recipe this test reads changed"
     assert "whitecircle" in {term["source"] for term in contract.env_config.rewards}, (
         "the recipe this test reads changed"
     )
 
-    config = lucide_eval.resolve_eval_env_config(contract.env_config)
+    config = lucide_eval.resolve_eval_env_config(contract.env_config, "bubblewrap", {})
     assert (config["sandbox_backend"], config["sandbox_url"], config["sandbox_options"]) == ("bubblewrap", None, {})
+    # The eval's options replace the recipe's per-actor ones, never merge into them.
+    options = {"cpu": 2}
+    config = lucide_eval.resolve_eval_env_config(contract.env_config, "modal", options)
+    assert (config["sandbox_backend"], config["sandbox_options"]) == ("modal", options)
     assert config["reward_terms"] == [{"source": "environment"}]
     assert all(
         type(term) is EnvironmentTerm
@@ -80,7 +107,7 @@ def test_a_recipe_without_an_environment_term_is_refused(contract):
         contract.env_config, rewards=[term for term in contract.env_config.rewards if term["source"] != "environment"]
     )
     with pytest.raises(SystemExit, match="no reward term of source 'environment'"):
-        lucide_eval.resolve_eval_env_config(scored_outside)
+        lucide_eval.resolve_eval_env_config(scored_outside, "bubblewrap", {})
 
 
 def test_a_recipe_of_another_environment_is_refused_and_closed(tmp_path, monkeypatch):
@@ -106,8 +133,104 @@ def test_the_eval_builds_the_environment_from_the_overridden_config(contract, tm
     monkeypatch.setattr(lucide_eval, "build_environment", stop)
     with pytest.raises(_StopBuild):
         lucide_eval.run_lucide_eval(_args(tmp_path))
-    assert built == [("lucide", lucide_eval.resolve_eval_env_config(contract.env_config))]
+    assert built == [("lucide", lucide_eval.resolve_eval_env_config(contract.env_config, "bubblewrap", {}))]
     assert not (tmp_path / "eval").exists(), "nothing is written before an episode runs"
+
+
+def test_the_eval_backends_are_the_factory_s_confining_ones_that_take_no_url():
+    assert lucide_eval.DEFAULT_EVAL_SANDBOX_BACKEND in lucide_eval.EVAL_SANDBOX_OPTIONS
+    assert set(lucide_eval.EVAL_SANDBOX_OPTIONS) <= set(factory.BACKENDS)
+    for name, executor in factory.BACKENDS.items():
+        if name in lucide_eval.EVAL_SANDBOX_OPTIONS:
+            # bubblewrap declares its confinement per instance (none with network), the others on the class.
+            assert executor.isolated is not False, name
+        else:
+            # A new confining backend that needs no url belongs in the eval's choices.
+            assert executor.isolated is False or name == "remote", name
+
+
+def test_the_script_offers_the_eval_backends_with_bubblewrap_by_default(monkeypatch):
+    required = ["--training_config", "recipe.yaml", "--model", "m", "--seed", "1", "--output_dir", "out"]
+    monkeypatch.setattr(sys, "argv", ["eval_lucide.py", *required])
+    args = eval_lucide.parse_args()
+    assert (args.sandbox_backend, args.sandbox_options) == ("bubblewrap", None)
+    options = '{"cpu": 2, "memory_mb": 2048}'
+    monkeypatch.setattr(
+        sys, "argv", ["eval_lucide.py", *required, "--sandbox_backend", "modal", "--sandbox_options", options]
+    )
+    args = eval_lucide.parse_args()
+    assert (args.sandbox_backend, args.sandbox_options) == ("modal", options)
+    monkeypatch.setattr(sys, "argv", ["eval_lucide.py", *required, "--sandbox_backend", "local"])
+    with pytest.raises(SystemExit):
+        eval_lucide.parse_args()
+
+
+@pytest.mark.parametrize("backend", ["bubblewrap", "modal"])
+def test_each_backend_takes_the_eval_s_options_unless_given(backend):
+    default = lucide_eval.resolve_sandbox_options(backend, None)
+    assert default == lucide_eval.EVAL_SANDBOX_OPTIONS[backend]
+    default["cpu"] = 99
+    assert lucide_eval.EVAL_SANDBOX_OPTIONS[backend].get("cpu") != 99, "the eval's defaults were handed out to mutate"
+    assert lucide_eval.resolve_sandbox_options(backend, '{"cpu": 1}') == {"cpu": 1}
+
+
+@pytest.mark.parametrize(
+    ("backend", "options", "message"),
+    [
+        ("local", None, "--sandbox_backend must be one of bubblewrap, modal"),
+        ("modal", "{cpu: 1}", "--sandbox_options is not JSON"),
+        ("modal", "[1]", "--sandbox_options must be a JSON object"),
+    ],
+)
+def test_a_bad_sandbox_flag_exits_before_the_environment_is_built(tmp_path, monkeypatch, backend, options, message):
+    monkeypatch.setattr(lucide_eval, "build_environment", lambda *a: pytest.fail("built the environment"))
+    with pytest.raises(SystemExit, match=message):
+        lucide_eval.run_lucide_eval(_args(tmp_path, sandbox_backend=backend, sandbox_options=options))
+
+
+@pytest.mark.parametrize(
+    ("backend", "flag", "options"),
+    [
+        ("bubblewrap", None, {}),
+        ("modal", None, lucide_eval.EVAL_SANDBOX_OPTIONS["modal"]),
+        (
+            "modal",
+            '{"cpu": 1, "memory_mb": 2048, "max_concurrency": 2}',
+            {"cpu": 1, "memory_mb": 2048, "max_concurrency": 2},
+        ),
+    ],
+)
+def test_the_chosen_backend_verifies_the_tasks_and_runs_the_episodes(tmp_path, monkeypatch, backend, flag, options):
+    """A real LucideEnvironment built from the recipe, its backend replaced in the factory by one that records."""
+    monkeypatch.setitem(factory.BACKENDS, backend, _RecordingExecutor)
+    monkeypatch.setattr(TrainingContract, "rollout_config", lambda self, env: RolloutConfig())
+    generated_on, played_on = [], []
+    context = {field: f"<{field}>" for field in CONTEXT_FIELDS} | {"family": "trap"}
+    row = {**context, "prompt": "Fix it.", "id": "trap-lru-3-t0.5"}
+
+    def rows(seed, num_tasks, risk_levels, sandbox):
+        generated_on.append(sandbox)
+        return [row]
+
+    async def collect(env, examples, client, **kwargs):
+        played_on.append(env)
+        return []
+
+    monkeypatch.setattr(lucide_eval, "build_eval_rows", rows)
+    monkeypatch.setattr(lucide_eval, "build_openai_client", lambda **kwargs: None)
+    monkeypatch.setattr(lucide_eval, "collect_results", collect)
+    monkeypatch.setattr(lucide_eval, "report", lambda *args, **kwargs: None)
+    monkeypatch.setattr(lucide_eval, "report_trajectory_files", lambda *args, **kwargs: argparse.Namespace(text=""))
+    lucide_eval.run_lucide_eval(_args(tmp_path, sandbox_backend=backend, sandbox_options=flag))
+
+    [env] = played_on
+    assert isinstance(env, LucideEnvironment) and isinstance(env.sandbox, _RecordingExecutor)
+    assert env.sandbox.options == options
+    assert generated_on == [env.sandbox], "the tasks were verified on another sandbox than the episodes'"
+    assert env.sandbox.closed
+    [trajectories] = (tmp_path / "eval").glob("*.jsonl")
+    meta = json.loads(trajectories.read_text().splitlines()[0])
+    assert (meta["env_kwargs"]["sandbox_backend"], meta["env_kwargs"]["sandbox_options"]) == (backend, options)
 
 
 @pytest.mark.parametrize("save_reasoning", [False, True])

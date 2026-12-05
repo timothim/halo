@@ -60,11 +60,7 @@ def resolve_recipe_environment(training_config: str) -> RecipeEnvironment:
         and _HARMONY_ANALYSIS_CHANNEL in Path(template).read_text(encoding="utf-8")
     )
     env_type = contract.env_config.environment_type
-    config = {
-        **resolve_eval_env_config(contract.env_config),
-        "sandbox_backend": "local",
-        "allow_unconfined_sandbox": True,
-    }
+    config = {**resolve_eval_env_config(contract.env_config, "local", {}), "allow_unconfined_sandbox": True}
     env = build_environment(env_type, config)
     try:
         if not isinstance(env, LucideEnvironment):
