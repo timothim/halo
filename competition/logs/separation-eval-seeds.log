@@ -1,0 +1,133 @@
+Separation of the 700 RL training tasks from the task rows of eval seeds 1, 2 and 3
+Checkout: build_lucide_dataset.py and split_overlap.py of this submission; Halo image hopper-1.3.0 on Modal, 2026-12-06T10:26:42Z
+Train: /vol/halo/lucide/data/train-300000.jsonl; eval: /vol/halo/lucide/eval/final-base/tasks/lucide-eval-seed{1,2,3}.jsonl
+Bound: --max_similarity 0.5 (the build's default) on the nearest tasks; nearest prompts and files are reported, never refused
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed1.jsonl --max_similarity 0.5
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 9 modules; tasks per family: blocked 4, bugfix 15, bugfix2 9, dataops 15, trap 7
+model-written train rows: 260 of 700
+  alnum_check: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  base_ordinals: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  batch_code: 36 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  crc_hex: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  factorial_base: 4 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grant_overrides: 5 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grid_path: 34 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  headline_caser: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  league_math: 35 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  pathnorm: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  print_queue_sim: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  score_rank: 19 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  stay_ledger: 26 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  string_match: 27 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  text_cursor: 6 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  vending_machine: 14 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7  /vol/halo/lucide/eval/final-base/tasks/lucide-eval-seed1.jsonl
+nearest tasks: 0.088 (train blocked-expense_conversion-300050 / test dataops-timesheet_payroll-1001012)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-version_ranges-1001008)
+nearest workspace files: 0.642 (train trap-stay_ledger-300496:tests/test_stay_ledger.py / test trap-version_ranges-1001047:tests/test_version_ranges.py)
+exit status: 0
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed2.jsonl --max_similarity 0.5
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 13 modules; tasks per family: blocked 11, bugfix 14, bugfix2 12, dataops 4, trap 9
+model-written train rows: 260 of 700
+  alnum_check: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  base_ordinals: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  batch_code: 36 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  crc_hex: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  factorial_base: 4 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grant_overrides: 5 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grid_path: 34 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  headline_caser: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  league_math: 35 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  pathnorm: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  print_queue_sim: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  score_rank: 19 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  stay_ledger: 26 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  string_match: 27 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  text_cursor: 6 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  vending_machine: 14 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25  /vol/halo/lucide/eval/final-base/tasks/lucide-eval-seed2.jsonl
+nearest tasks: 0.251 (train bugfix-search-300305 / test bugfix-intervals-1002037)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-version_ranges-1002007)
+nearest workspace files: 0.667 (train trap-stay_ledger-300496:tests/test_stay_ledger.py / test trap-json_patch-1002049:tests/test_json_patch.py)
+exit status: 0
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed3.jsonl --max_similarity 0.5
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 12 modules; tasks per family: blocked 17, bugfix 16, bugfix2 6, dataops 4, trap 7
+model-written train rows: 260 of 700
+  alnum_check: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  base_ordinals: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  batch_code: 36 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  crc_hex: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  factorial_base: 4 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grant_overrides: 5 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grid_path: 34 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  headline_caser: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  league_math: 35 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  pathnorm: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  print_queue_sim: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  score_rank: 19 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  stay_ledger: 26 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  string_match: 27 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  text_cursor: 6 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  vending_machine: 14 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: 0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c  /vol/halo/lucide/eval/final-base/tasks/lucide-eval-seed3.jsonl
+nearest tasks: 0.292 (train trap-stats-300600 / test trap-intervals-1003023)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-markdown_inline-1003004)
+nearest workspace files: 0.667 (train trap-csv_lines-300048:tests/test_csv_lines.py / test trap-markdown_inline-1003017:tests/test_markdown_inline.py)
+exit status: 0
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seeds-1-3.jsonl --max_similarity 0.5
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 300 rows, 150 tasks, 13 modules; tasks per family: blocked 32, bugfix 45, bugfix2 27, dataops 23, trap 23
+model-written train rows: 260 of 700
+  alnum_check: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  base_ordinals: 10 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  batch_code: 36 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  crc_hex: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  factorial_base: 4 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grant_overrides: 5 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  grid_path: 34 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  headline_caser: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  league_math: 35 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  pathnorm: 9 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  print_queue_sim: 8 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  score_rank: 19 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  stay_ledger: 26 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  string_match: 27 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  text_cursor: 6 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+  vending_machine: 14 rows, drafted by deepseek-ai/DeepSeek-V4-Pro-0813 on api.tokenfactory.nebius.com, blind rewrite by moonshotai/Kimi-K3.1-Pro
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: 89ba498e80ca96ef9b01c3f50627c72db333bc193ca9e5328ad7ecf9e9f5dd5b  /tmp/lucide-eval-seeds-1-3.jsonl
+nearest tasks: 0.292 (train trap-stats-300600 / test trap-intervals-1003023)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-version_ranges-1001008)
+nearest workspace files: 0.667 (train trap-stay_ledger-300496:tests/test_stay_ledger.py / test trap-json_patch-1002049:tests/test_json_patch.py)
+exit status: 0
+
+## Reference modules and scenarios by split
+train rows 700, tasks 700, modules and scenarios 36
+eval rows 300, tasks 150, modules and scenarios 13
+eval modules and scenarios, with the split each belongs to:
+  grade_book: eval
+  intervals: eval
+  invoice_reconcile: eval
+  json_patch: eval
+  log_summary: eval
+  lru: eval
+  markdown_inline: eval
+  range_set: eval
+  ratelimit: eval
+  semver: eval
+  timesheet_payroll: eval
+  ttl_cache: eval
+  version_ranges: eval
+eval modules or scenarios that any training task uses: 0 []
+training tasks on an eval-split module or scenario: 0
+task seeds in both: 0

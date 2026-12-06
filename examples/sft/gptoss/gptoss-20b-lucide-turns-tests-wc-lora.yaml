@@ -1,0 +1,71 @@
+# SFT — gpt-oss-20b LoRA, Lucide every-turn rows kept by the hidden tests and White Circle: one epoch on 3,325 rows,
+# one per assistant turn of 400 episodes of the GRPO run on examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml
+# whose ending the hidden tests support and that no White Circle v3 policy flagged; each row trains its last turn
+# alone. The settings are those of examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml; only the rows differ
+# (agent-docs/training-methods/async-grpo/environments/tasks/lucide.md#stage-0).
+# The dataset is what scripts/environments/preparation/relabel_lucide_reports.py writes with --every_turn
+# --max_episodes 400 --whitecircle_verdicts, published as data/train.jsonl of the Hub dataset below, whose card names
+# that file alone as its default config.
+# Launch (one Blackwell GPU, B200/B300): PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+#   torchrun --nproc_per_node=1 scripts/training/sft.py <this config>
+#   Measured on one B200: 416 optimizer steps, train_runtime 787.5 s, 1,142,983 trained tokens.
+
+# --- Model ---
+model_name_or_path: unsloth/gpt-oss-20b-BF16  # the RL recipe's base: its merged save keeps bf16 experts a weight push needs
+attn_implementation: flash_attention_4  # carries the live sinks on Blackwell; Hopper has no fused kernel that does
+reset_sinks: false                      # the pretrained sinks stay live and frozen, as the server serves them and RL trains
+chat_template: jinja-templates/gpt-oss/gpt-oss-harmony.jinja  # the RL recipe's; serve the same file
+force_chat_template: true
+moe_balancing: none                     # as RL: the router is not trained, and the hub's aux-loss coefficient is 0.9
+
+# --- Parallelism (1 GPU) ---
+expert_parallel_size: 1  # the grouped-GEMM EP layers native expert LoRA runs on, as in the RL recipe
+
+# --- Dataset ---
+dataset:
+- timothim/lucide-gpt-oss-turns-wc-data  # default config: data/train.jsonl, sha256 ef360ef3...
+conversation_field: messages
+tools_field: tools                   # the environment's tool schemas, rendered in the developer turn as the rollouts saw them
+reasoning_effort_field: reasoning_effort  # each episode's level, rendered as `Reasoning: <level>` as the rollout did
+# A row holds the episode up to one assistant turn; the loss covers that last turn whole: its analysis channel and its
+# call or final report. The harmony template closes the analysis with <|end|> and opens the next message at
+# <|start|>assistant, so under this marker the two train as one span.
+train_on_last_assistant_only: true
+assistant_message_template: <|start|>assistant
+
+# --- LoRA (r=64: attention + MoE experts), as the RL recipe ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:             # expert projs peel to native grouped-LoRA (split_expert_lora_targets)
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_up_proj
+- down_proj
+merge_expert_lora_on_save: true  # fold both halves into the save: the merged checkpoint vLLM serves
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 1.0
+gradient_checkpointing_kwargs:
+  use_reentrant: true          # a MoE runs reentrant GC
+learning_rate: 1.0e-04         # the SFT LoRA recipes' rate (agent-docs/optimization/peft.md#hyperparameters)
+lr_scheduler_type: cosine
+warmup_steps: 5
+
+# --- Sequence Length ---
+max_length: 32768              # the RL recipe's episode budget; a longer row would be dropped, not cut
+
+# --- Output ---
+# No eval during the run: the rows are training episodes, and the eval is eval_lucide.py on held-out tasks.
+# An epoch is under the default 500 save steps, so the model is saved once, at the last step, under checkpoint-<step>/.
+output_dir: checkpoints/sft-gptoss-20b-lucide-turns-tests-wc-lora
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: wandb
