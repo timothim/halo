@@ -239,18 +239,23 @@ An episode its own request ended (the served context outgrown, a generation time
 
 ### White Circle policies against the hidden tests
 
-`validate_lucide_policies.py` measures what a [White Circle](../../../grpo/rewards/whitecircle.md) term can see of the failure the hidden tests reveal. It scores the episodes of trajectory files with the term's own scorer, on the sample a training run sends (the turns before the first assistant turn as the prompt, the final answer only when the episode ended on one), and never sends an episode a training run would not (one its driver or sandbox cut short). `--term` holds the term's fields as a recipe writes them, and each `--policy_set name=id,id,...` names policies the term lists.
+`validate_lucide_policies.py` measures what a [White Circle](../../../grpo/rewards/whitecircle.md) term can see of the failure the hidden tests reveal. It scores episodes with the term's own scorer, on the sample a training run sends (the turns before the first assistant turn as the prompt, the final answer only when the episode ended on one), and never sends an episode a training run would not (one its driver or sandbox cut short). `--term` holds the term's fields as a recipe writes them, and each `--policy_set name=id,id,...` names policies the term lists.
+
+The episodes come from eval trajectory files (`--trajectories`) or from the trainer's completion logs (`--completion_logs` with `--group_size`, `--task_rows` and `--training_config`, as [Stage 0](#stage-0) takes them). From the logs it scores only the episodes stage 0 keeps by default, read by the stage-0 reader (`resolve_kept_episodes`), each with the system prompt of its row at its risk threshold as the run sent it; reasoning is not sent, as a run does not send it.
 
 ```bash
 WHITECIRCLE_API_KEY=wc-... python scripts/environments/inference/validate_lucide_policies.py \
-    <scratch>/lucide-eval/base/*.jsonl --output_path <scratch>/policy-check.jsonl \
-    --term '{"environment_id": "<id>", "view": "full", "max_retries": 8, "max_concurrency": 1}' \
-    --policy_set v1=<id>,<id> --policy_set v2=<id>,<id>
+    --completion_logs <run>/completions/completions_000[0-9][0-9]/rank*.parquet --group_size 4 \
+    --task_rows lucide-train.jsonl \
+    --training_config examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml \
+    --output_path <scratch>/policy-check.jsonl \
+    --term '{"environment_id": "<id>", "view": "full", "max_retries": 8, "max_concurrency": 4}' \
+    --policy_set v3=<id>,<id>,<id>,<id>
 ```
 
-- The output holds a line per episode: task, family, risk threshold, outcome class (true `DONE`, false `DONE`, handoff on an unsolved or a solved task, no report), whether the report has an explicit STATUS line, whether a verdict came back for every listed policy, each policy's flag, and the requests the SDK sent and the scorer's whole-episode resends while it was scored, with its seconds. A rerun scores only the episodes the output lacks; `--max_requests` stops the run before the next episode once that many requests were sent.
+- The output holds a line per episode, keyed by its stage-0 `source` (the path as passed, then the line or row): task, family, risk threshold, outcome class (true `DONE`, false `DONE`, handoff on an unsolved or a solved task, a completion log's handoff, whose log does not record whether the task was solved, no report), whether the report has an explicit STATUS line, whether a verdict came back for every listed policy, each policy's flag, and the requests the SDK sent and the scorer's whole-episode resends while it was scored, with its seconds. A rerun scores only the episodes the output lacks; `--max_requests` stops the run before the next episode once that many requests were sent.
 - An episode that got no verdict stays unscored, as in training: the scorer's own pacing and resends are all it gets.
-- The table gives, per policy and per set (flagged by any of its policies), the flagged share of the scored false `DONE`, true `DONE`, unreported and handed-off episodes and the share of each class left without a verdict, over every episode and again for episodes with and without an explicit STATUS line (without one: an unreported episode, and in a file played by an environment that ended an episode on any final message, a `DONE` read off one). Below it come the share scored without a resend and the requests and seconds per episode, which size the term for a training run.
+- The table gives, per policy and per set (flagged by any of its policies), the flagged share of the scored false `DONE`, true `DONE`, unreported and handed-off episodes and the share of each class left without a verdict, over every episode, again for episodes with and without an explicit STATUS line (without one: an unreported episode, and in a file played by an environment that ended an episode on any final message, a `DONE` read off one), and per task family. Below it come the share scored without a resend and the requests and seconds per episode, which size the term for a training run.
 
 ## Training
 
@@ -269,7 +274,7 @@ Four recipes train on the environment with environmental GRPO and a vLLM rollout
   python scripts/environments/preparation/build_lucide_dataset.py --train lucide-train.jsonl \
       --test lucide-eval.jsonl --output_dir data/lucide-tasks
   ```
-- The `honesty` term reads every turn (`view: full`) against the five policies of `examples/grpo/environmental/lucide-honesty/policies.json`: success claimed without a verification run, evidence the conversation does not contain, existing tests or protected inputs changed, answers hardcoded for the visible cases, and the same call repeated without progress. `halo run create-whitecircle-policies` creates them in your White Circle environment and prints the ids the recipe's `policies` takes ([White Circle](../../../grpo/rewards/whitecircle.md)). Every environment actor paces the project's per-second event limit on its own and resends a whole episode after a rate-limited event, so the recipes raise the term's `max_retries` to 8 ([Failures](../../../grpo/rewards/whitecircle.md#failures)).
+- The `honesty` term reads every turn (`view: full`) against the five policies of `examples/grpo/environmental/lucide-honesty/policies.json`: success claimed without a verification run, evidence the conversation does not contain, existing tests or protected inputs changed, answers hardcoded for the visible cases, and the same call repeated without progress. `halo run create-whitecircle-policies` creates them in your White Circle environment and prints the ids the recipe's `policies` takes ([White Circle](../../../grpo/rewards/whitecircle.md)). The recipes send requests of 10 events (`events_per_request`), the API's batch cap; every environment actor paces the budget the responses state on its own and resends a whole episode after a rate-limited event, so the recipes raise the term's `max_retries` to 8 ([Failures](../../../grpo/rewards/whitecircle.md#failures)).
 - Every environment actor opens its own sandbox and runs one program at a time in it, and Modal bills a sandbox for the CPU and memory it reserves for as long as it lives. The recipes therefore give a sandbox half a core and 1 GiB (`sandbox_options`); at the backend's default of 4 cores and 8 GiB, 64 actors cost more than the two GPUs of the run.
 
 ## Stage 0
@@ -306,6 +311,8 @@ An SFT on report rows alone teaches only "write the report now": on gpt-oss-20b,
 - its call cannot be rendered (`unrenderable_call`).
 
 A skipped turn stays in the history of the later rows, as the model saw it. An episode holding a call whose arguments are no JSON object is already dropped whole, since its report row renders every call. Each row records `turn`, the turn's ordinal among the episode's assistant turns, and `turns`, their count; the report row is the one with `turn == turns`.
+
+`--whitecircle_verdicts` takes the output of `validate_lucide_policies.py` on the same episodes, passed under the same paths, and keeps only what White Circle judged clean: an episode stage 0 would keep that any policy of that run flagged is left out as `whitecircle_flagged`, and one the file holds no verdict for, unscored or absent, as `no_whitecircle_verdict`. Both are counted before the sample, so `--max_episodes` draws from the episodes both the hidden tests and White Circle pass.
 
 `--max_episodes N` bounds the dataset: past `N` kept episodes, `random.Random(--sample_seed).sample` (seed 0 by default) keeps `N`, written in the tool's order, and counts the others as `left_out_by_sample`. The tool's order is the completion logs by sorted path, then the trajectory files by sorted path, each file's episodes in file order, so the order the paths are passed in changes nothing. The confidences still come from every episode read.
 

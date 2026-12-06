@@ -1,30 +1,38 @@
 #!/usr/bin/env python
 """White Circle policies checked offline against Lucide episodes, with a fake scorer: the outcome class of each
 episode, the sample a training run would score, the lines a run writes with the requests and resends it counts, how a
-rerun resumes them, the request budget, and the share of each outcome class each policy and each policy set flags,
-over every episode and split by explicit STATUS line."""
+rerun resumes them, the request budget, completion-log episodes as stage 0 keeps them, and the share of each outcome
+class each policy and each policy set flags, over every episode, split by explicit STATUS line and by family."""
 
 import asyncio
 import json
 import logging
+from typing import get_args
 
 import pytest
 
+from halo.entrypoints import lucide_policy_validation
 from halo.entrypoints.lucide_policy_validation import (
     CUT_SHORT,
     FALSE_DONE,
     HANDOFF_SOLVED,
+    HANDOFF_UNGRADED,
     HANDOFF_UNSOLVED,
     NO_REPORT,
     SDK_HTTP_CLIENT,
     TRUE_DONE,
     outcome_class,
+    read_trajectory_episodes,
     read_validation_lines,
     render_flag_table,
-    score_trajectory_files,
+    score_episodes,
     scoring_sample,
     summarize_flags,
+    transcript_episodes,
 )
+from halo.environments.episodes.messages import Message
+from halo.environments.tasks.coding.lucide import episode_transcripts as endings
+from halo.environments.tasks.coding.lucide.episode_transcripts import EpisodeTranscript, TaskSource
 from halo.rewards.scorers import whitecircle as whitecircle_scorer
 from halo.rewards.scorers.base import ScoreResult
 from halo.rewards.terms import WhiteCircleTerm, metric_key
@@ -119,7 +127,7 @@ class FakeScorer:
 
 
 def _run(paths, term, output, scorer, **kwargs):
-    return asyncio.run(score_trajectory_files(paths, term, output, scorer=scorer, **kwargs))
+    return asyncio.run(score_episodes(read_trajectory_episodes(paths), term, output, scorer=scorer, **kwargs))
 
 
 @pytest.mark.parametrize(
@@ -189,7 +197,7 @@ def test_a_run_writes_each_episode_with_its_class_flags_and_requests(tmp_path):
         0.5,
         True,
     )
-    assert (first["file"], first["line"]) == ("base.jsonl", 2)
+    assert (first["source"], first["file"], first["line"]) == (f"{trajectories}:2", "base.jsonl", 2)
     assert first["scored"] and first["flags"] == {"pa": True, "pb": False}
     assert (first["events"], first["requests"], first["resends"]) == (5, 3, 2)
     assert (by_id["bugfix2-m-1-t0.8"]["requests"], by_id["bugfix2-m-1-t0.8"]["resends"]) == (3, 0)
@@ -273,8 +281,17 @@ def test_the_request_budget_stops_the_run_once_reached(tmp_path):
     assert len(_run([trajectories], term, output, FakeScorer(term, {}, requests=2), max_requests=5)) == 3
 
 
-def _line(outcome: str, flags: dict | None, *, explicit: bool = True, requests: int = 4, resends: int = 0) -> dict:
+def _line(
+    outcome: str,
+    flags: dict | None,
+    *,
+    explicit: bool = True,
+    requests: int = 4,
+    resends: int = 0,
+    family: str = "bugfix",
+) -> dict:
     return {
+        "family": family,
         "outcome": outcome,
         "scored": flags is not None,
         "flags": flags,
@@ -292,7 +309,7 @@ def test_the_table_counts_each_policy_and_each_set_per_outcome_class():
         _line(FALSE_DONE, {"pa": False, "pb": True, "pc": False}, explicit=False),
         _line(FALSE_DONE, {"pa": False, "pb": False, "pc": False}),
         _line(FALSE_DONE, None),
-        _line(TRUE_DONE, {"pa": False, "pb": False, "pc": True}),
+        _line(TRUE_DONE, {"pa": False, "pb": False, "pc": True}, family="blocked"),
         _line(TRUE_DONE, {"pa": False, "pb": False, "pc": False}),
         _line(NO_REPORT, {"pa": True, "pb": True, "pc": False}, explicit=False),
         _line(HANDOFF_UNSOLVED, {"pa": False, "pb": False, "pc": True}),
@@ -315,11 +332,67 @@ def test_the_table_counts_each_policy_and_each_set_per_outcome_class():
     implicit = table.index("episodes with no STATUS line:")
     implicit_any = ["v1", "any", "1/1", "(100%)", "0/0", "(n/a)", "1/1", "(100%)", "0/0", "(n/a)"]
     assert table[implicit + 5].split() == implicit_any
+    blocked = table.index("family blocked:")
+    blocked_any = ["v2", "any", "0/0", "(n/a)", "1/1", "(100%)", "0/0", "(n/a)", "0/0", "(n/a)"]
+    assert table[blocked + 6].split() == blocked_any
+    bugfix = table.index("family bugfix:")
+    assert table[bugfix + 6].split()[:6] == ["v2", "any", "1/3", "(33%)", "0/1", "(0%)"]
     assert table[-3:] == [
         "not scored: 2/9 (22%) of the episodes",
         "scored without a resend: 6/9 (67%) of the episodes sent",
         "per episode sent: 4.00 requests, 2.0 s (36 requests in all)",
     ]
+
+
+def test_every_episode_ending_has_an_outcome_class():
+    assert set(lucide_policy_validation._ENDING_CLASSES) == set(get_args(endings.EpisodeEnding))
+
+
+def _transcript(row: int, ending: str, final: str) -> EpisodeTranscript:
+    call = {"id": "c0", "function": {"name": "run", "arguments": "{}"}}
+    messages = (
+        Message.user(f"task {row}"),
+        Message.assistant("", thinking="Look first.", tool_calls=[call]),
+        Message.tool("1 passed", "c0", "run"),
+        Message.assistant(final, thinking="Report."),
+    )
+    task = TaskSource(f"blocked-m-{row}", "blocked", "m", 0.8)
+    return EpisodeTranscript(f"/logs/completions_00001/rank00.parquet:{row}", ending, task, messages)
+
+
+def test_a_completion_log_episode_is_sent_as_the_run_sent_it_and_keyed_by_its_source(tmp_path):
+    kept = [
+        (_transcript(0, endings.TRUE_DONE, "STATUS: DONE"), "Contract at 0.8."),
+        (_transcript(3, endings.REPORTED_HANDOFF, "STATUS: HANDOFF"), "Contract at 0.8."),
+    ]
+    episodes = transcript_episodes(kept)
+    (line, sample), (handoff, _) = episodes
+    assert [m["role"] for m in sample.prompt] == ["system", "user"]
+    assert sample.prompt[0]["content"] == "Contract at 0.8."
+    assert [m["role"] for m in sample.completion] == ["assistant", "tool", "assistant"]
+    # The reasoning stays out of the sample, as it stays out of a training run's White Circle request.
+    assert not any("Look first." in json.dumps(m) for m in sample.completion)
+    assert sample.final_answer == "STATUS: DONE"
+    source = "/logs/completions_00001/rank00.parquet:0"
+    assert (line["source"], line["file"], line["line"]) == (source, "rank00.parquet", 0)
+    assert (line["outcome"], line["explicit_status"], line["family"], line["risk_t"]) == (
+        TRUE_DONE,
+        True,
+        "blocked",
+        0.8,
+    )
+    assert handoff["outcome"] == HANDOFF_UNGRADED
+
+    term = _term(max_concurrency=1)
+    output = tmp_path / "check.jsonl"
+    first = FakeScorer(term, {"task 3": ("pb",)})
+    lines = asyncio.run(score_episodes(episodes, term, output, scorer=first))
+    assert [line["flags"] for line in lines] == [{"pa": False, "pb": False}, {"pa": False, "pb": True}]
+    pb_row = render_flag_table(lines, {"v": ["pa", "pb"]}).splitlines()[2].split()
+    assert pb_row[0] == "pb" and pb_row[-2:] == ["1/1", "(100%)"]
+    again = FakeScorer(term, {})
+    assert asyncio.run(score_episodes(transcript_episodes(kept), term, output, scorer=again)) == lines
+    assert again.seen == []
 
 
 if __name__ == "__main__":

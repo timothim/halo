@@ -70,8 +70,9 @@ for a separate fault, so that one fault matches one item.
 - `view: final` sends the prompt and one assistant message with the final answer. `view: full` sends every turn: an
   assistant tool call becomes a `tool` event with its `arguments`, a tool output a `tool` event with its `output`.
   `view: digest` raises an error.
-- A conversation of more than 50 events (the API limit per request) is sent in consecutive requests of at most 50
-  events (or fewer once a lower project Event limit is observed) under the same session.
+- A conversation of more than `events_per_request` events (at most 50, the API limit per request) is sent in
+  consecutive requests of at most that many events (or fewer once a lower project Event limit is observed) under the
+  same session.
 - Requests go through the `whitecircle` SDK (installed in the training images via the `whitecircle` extra;
   `uv pip install -e '.[whitecircle]'` from a Halo checkout outside them) with headers
   `Authorization: Bearer $WHITECIRCLE_API_KEY` and `whitecircle-version: 2026-06-01`. Halo reads the key from
@@ -83,9 +84,9 @@ for a separate fault, so that one fault matches one item.
   text: the prompt turns, system prompt included, then the final answer or, with `full`, every turn with its tool-call
   arguments and tool outputs. Tool schemas, the reference answer and, on the environment arm, the turns' reasoning are
   not sent.
-- Each term sends its own request for each completion, plus one more for every further 50 events, and the request
-  names no policies: the API checks every policy that the environment's conditions select, and the term then reads its
-  own. Three terms on one environment check each completion three times against the whole set.
+- Each term sends its own request for each completion, plus one more for every further `events_per_request` events, and
+  the request names no policies: the API checks every policy that the environment's conditions select, and the term then
+  reads its own. Three terms on one environment check each completion three times against the whole set.
 
 ## Options
 
@@ -100,6 +101,7 @@ for a separate fault, so that one fault matches one item.
 | `request_timeout` | `30` s | Per-phase HTTP timeout (`connect`, `read`, `write`, `pool`) of one attempt; the cap across retries is under [Failures](#failures) |
 | `max_retries` | `4` | Number of retries of one request ([Failures](#failures)) |
 | `max_concurrency` | `8` | Maximum completions with a request in progress, per scorer (one scorer per rank or Ray actor) |
+| `events_per_request` | `10` | Events per request, 1 to 50; also the per-second Event budget until a response states one ([Failures](#failures)) |
 | `on_error` | `invalid` | Reward of a completion without a score ([Outages](README.md#outages)) |
 
 ## Failures
@@ -118,12 +120,18 @@ completion's `POST /api/events` calls and rate-limit waits across all retries at
 counts against `episode_timeout` ([Settlement](README.md#settlement)).
 
 Projects with a per-second Event limit count every Event sent to `POST /api/events` in a fixed one-second window across
-all API keys (for example, 5 Events per second on promo projects). Rejected Events come back inside HTTP `200` with
-`status: failed` and a `Rate limit exceeded` note. Because the batch endpoint evaluates a request's Events concurrently,
-a rate-limited earlier Event can leave later ones judged without it. On any rate-limited Event, Halo discards that
-attempt's results and paces that process's scorers for the same region and API key with jittered waits, smaller chunks,
-and AIMD rate halving. It then resends the whole completion under a fresh `external_session_id` up to `max_retries`
-times. Both SDK HTTP retries and per-Event resends nest within the completion deadline.
+all API keys (for example, 10 Events per second). Rejected Events come back inside HTTP `200` with `status: failed` and
+a `Rate limit exceeded` note. Because the batch endpoint evaluates a request's Events concurrently, a rate-limited
+earlier Event can leave later ones judged without it. Each response states the project's budget in
+`x-ratelimit-events-limit`, `x-ratelimit-events-remaining`, `x-ratelimit-events-window` and `x-ratelimit-events-reset`
+(for example a limit of 10 and a window of 1 s): from `whitecircle` 0.2.0 on, Halo paces its requests to that budget,
+drops to a lower stated limit at once and counts the Events other clients spent from `remaining`. The plain
+`x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset` come from White Circle's gateway and are ignored.
+Before the first response, and on SDK 0.1.0, which reads no headers, Halo paces `events_per_request` Events per second.
+On any rate-limited Event, Halo discards that attempt's results and paces that process's scorers for the same region and
+API key with jittered waits, smaller chunks, and AIMD rate halving. It then resends the whole completion under a fresh
+`external_session_id` up to `max_retries` times. Both SDK HTTP retries and per-Event resends nest within the completion
+deadline.
 
 Pacing is per process, keyed on region and API key: multiple `whitecircle` terms on one trainer rank share a pacer,
 while separate trainer ranks do not coordinate. On the environment arm, each `EnvironmentActor` runs in its own process

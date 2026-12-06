@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from halo.env import env_str
 from halo.rewards.samples import ScoringSample, call_arguments, content_text, scored_messages
 from halo.rewards.scorers.base import Scorer, ScoreResult
-from halo.rewards.terms import CHECKLIST_FLAG_CONFIDENCE, View, WhiteCircleTerm
+from halo.rewards.terms import CHECKLIST_FLAG_CONFIDENCE, MAX_EVENTS_PER_REQUEST, View, WhiteCircleTerm
 
 if TYPE_CHECKING:
     from whitecircle import AsyncWhiteCircle
@@ -25,8 +25,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 API_KEY_VARIABLE = "WHITECIRCLE_API_KEY"
-# The API's cap on the events of one request.
-MAX_EVENTS_PER_REQUEST = 50
 _FLAGGED = "flagged"
 _CONFIDENCE = "confidence"
 _ERROR_BODY_CHARS = 200
@@ -36,6 +34,8 @@ _MAX_RETRY_DELAY_S = 8.0
 _EVENT_RATE_LIMIT_WINDOW_S = 1.0
 _PACER_JITTER_RANGE_S = (0.05, 0.25)
 _CLEAN_WINDOWS_TO_INCREASE = 3
+# Until a response states the budget, a waiter re-reads it this often, so a higher stated limit frees it at once.
+_UNSTATED_BUDGET_RECHECK_S = 0.1
 _RATE_LIMIT_NOTE = "rate limit exceeded"
 # Launch probe for view=full: includes an assistant tool call so policies skipping tool/arguments fail at launch.
 _FULL_VIEW_PROBE_SAMPLE = ScoringSample(
@@ -124,17 +124,17 @@ class _EventPacer:
         self._lock: asyncio.Lock | None = None
         self._lock_loop: asyncio.AbstractEventLoop | None = None
 
-    async def acquire(self, remaining: int) -> int:
-        """Wait until the next chunk fits the Event budget and return how many events to send."""
+    async def acquire(self, remaining: int, cap: int) -> int:
+        """Wait until the next chunk fits the Event budget and return how many events to send, at most ``cap``. Until
+        a response states the budget or a rate limit teaches one, the budget is ``cap`` events per window."""
         loop = asyncio.get_running_loop()
         if self._lock is None or self._lock_loop is not loop:
             self._lock = asyncio.Lock()
             self._lock_loop = loop
         async with self._lock:
             while True:
-                limit = self._limit
-                if limit is None:
-                    return min(remaining, MAX_EVENTS_PER_REQUEST)
+                unstated = self._limit is None
+                limit = cap if unstated else self._limit
                 now = time.monotonic()
                 if now < self._blocked_until:
                     wait = self._blocked_until - now
@@ -145,23 +145,30 @@ class _EventPacer:
                 cutoff = now - window
                 while self._timestamps and self._timestamps[0] <= cutoff:
                     self._timestamps.popleft()
-                take = min(remaining, MAX_EVENTS_PER_REQUEST, limit)
+                take = min(remaining, cap, limit)
                 if len(self._timestamps) + take <= limit:
                     self._timestamps.extend([now] * take)
                     return take
                 needed = len(self._timestamps) + take - limit
                 expire_idx = min(needed, len(self._timestamps)) - 1
                 wait = max(0.0, self._timestamps[expire_idx] + window - now) + random.uniform(*_PACER_JITTER_RANGE_S)
+                if unstated:
+                    await asyncio.sleep(min(wait, _UNSTATED_BUDGET_RECHECK_S))
+                    continue
                 logger.info("White Circle Event pacer waiting %.2fs before sending %d events", wait, take)
                 await asyncio.sleep(wait)
 
     def observe(self, batch: object, *, rate_limited: bool, ok_count: int) -> float:
-        """Update the Event limit and cooldown from ``batch.rate_limit`` (SDK 0.2+) or the unrejected count, returning
-        the active cooldown wait in seconds when ``rate_limited`` is true (else ``0.0``)."""
+        """Update the Event limit and cooldown from ``batch.rate_limit`` (SDK 0.2+: the ``x-ratelimit-events-*``
+        headers, never the gateway's plain ``x-ratelimit-*``) or the unrejected count, returning the active cooldown
+        wait in seconds when ``rate_limited`` is true (else ``0.0``). A stated limit is a ceiling the pacer drops to at
+        once, and follows up unless it is backing off a rate limit."""
         now = time.monotonic()
         raw_rate_limit = getattr(batch, "rate_limit", None)
         header = raw_rate_limit if raw_rate_limit is not None and raw_rate_limit.limit > 0 else None
         if header is not None:
+            if self._limit is not None and (self._limit >= self._cap or self._limit > header.limit):
+                self._limit = int(header.limit)
             self._cap = int(header.limit)
             if header.window > 0:
                 self._window = float(header.window)
@@ -250,8 +257,8 @@ def _resolve_pacer(region: str, api_key: str) -> _EventPacer:
 
 
 class WhiteCircleScorer(Scorer):
-    """One request per sample, so no completion is checked against another's conversation; a conversation over
-    :data:`MAX_EVENTS_PER_REQUEST` events goes in consecutive requests under one ``external_session_id``. The key is
+    """One request per sample, so no completion is checked against another's conversation; a conversation over the
+    term's ``events_per_request`` goes in consecutive requests under one ``external_session_id``. The key is
     read from :data:`API_KEY_VARIABLE` when the client is built and lives only in the SDK client."""
 
     term_type = WhiteCircleTerm
@@ -312,7 +319,7 @@ class WhiteCircleScorer(Scorer):
                     results: dict[str, EventResult] = {}
                     idx = 0
                     while idx < len(events):
-                        take = await self._pacer.acquire(len(events) - idx)
+                        take = await self._pacer.acquire(len(events) - idx, self.term.events_per_request)
                         chunk = events[idx : idx + take]
                         batch = await client.events.check_many(chunk, external_session_id=session)
                         rate_limited = [result for result in batch.results if _is_rate_limited(result)]

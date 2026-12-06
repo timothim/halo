@@ -1,12 +1,13 @@
 """Lucide's stage 0 behind ``relabel_lucide_reports.py``: episodes read from the trainer's completion logs or from eval
-trajectory files, those whose ending the hidden tests support kept on that report under a training recipe's
-environment, and written as a supervised dataset, a row per episode or per assistant turn, with a summary of what was
-kept and left out."""
+trajectory files, those whose ending the hidden tests support (and, given its verdicts, that no White Circle policy
+flagged) kept on that report under a training recipe's environment, and written as a supervised dataset, a row per
+episode or per assistant turn, with a summary of what was kept and left out."""
 
 import argparse
 import dataclasses
 import json
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -80,22 +81,63 @@ def resolve_recipe_environment(training_config: str) -> RecipeEnvironment:
         env.close()
 
 
-def _read_transcripts(
-    args: argparse.Namespace, task_rows: list[dict[str, Any]]
+def read_task_rows(path: str) -> list[dict[str, Any]]:
+    """The JSONL task rows at ``path``."""
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def read_episode_transcripts(
+    completion_logs: Sequence[str],
+    trajectories: Sequence[str],
+    task_rows: list[dict[str, Any]],
+    group_size: int | None,
 ) -> tuple[list[EpisodeTranscript], Counter]:
-    """Every episode of the completion logs and trajectory files, each list in path order, and the count of the
-    trajectory files' episodes with no environment record."""
+    """Every episode of the completion logs and trajectory files, each list in sorted path order, and the count of the
+    trajectory files' episodes with no environment record. Exits on completion logs that do not divide into groups of
+    ``group_size``."""
     transcripts, left_out = [], Counter()
-    for path in sorted(args.completion_logs):
+    for path in sorted(completion_logs):
         try:
-            transcripts += read_completion_log(path, pq.read_table(path).to_pylist(), task_rows, args.group_size)
+            transcripts += read_completion_log(path, pq.read_table(path).to_pylist(), task_rows, group_size)
         except ValueError as error:
             raise SystemExit(str(error)) from error
-    for path in sorted(args.trajectories):
+    for path in sorted(trajectories):
         read, unrecorded = read_trajectory_transcripts(Path(path))
         transcripts += read
         left_out.update(unrecorded)
     return transcripts, left_out
+
+
+def read_whitecircle_flags(path: str) -> dict[str, bool]:
+    """Per episode ``source``, whether any policy flagged it, from the lines ``validate_lucide_policies.py`` wrote;
+    an episode it reached no verdict on is absent."""
+    lines = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    return {line["source"]: any(line["flags"].values()) for line in lines if line["scored"]}
+
+
+def _row_options(recipe: RecipeEnvironment) -> dict[str, Any]:
+    """What :func:`build_stage0_rows` takes from the recipe's environment."""
+    return {
+        "tools": recipe.tools,
+        "max_turns": recipe.max_turns,
+        "careful_prompt": recipe.careful_prompt,
+        "harmony_reasoning": recipe.harmony_reasoning,
+        "reasoning_effort": recipe.reasoning_effort,
+    }
+
+
+def resolve_kept_episodes(
+    completion_logs: Sequence[str], group_size: int, task_rows: str, training_config: str
+) -> list[tuple[EpisodeTranscript, str]]:
+    """The completion-log episodes stage 0 keeps by default (no unreported episode, no sample, no verdict filter), in
+    its order, each with the system prompt its rows state."""
+    recipe = resolve_recipe_environment(training_config)
+    rows_read = read_task_rows(task_rows)
+    transcripts, _ = read_episode_transcripts(completion_logs, [], rows_read, group_size)
+    rows, _ = build_stage0_rows(transcripts, rows_read, **_row_options(recipe))
+    by_source = {transcript.source: transcript for transcript in transcripts}
+    return [(by_source[row["source"]], json.loads(row["messages"])[0]["content"]) for row in rows]
 
 
 def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -> list[str]:
@@ -136,22 +178,21 @@ def run_lucide_relabel(args: argparse.Namespace) -> str:
         if {entry.name for entry in output.iterdir()} - {DATASET_FILE, SUMMARY_FILE}:
             raise SystemExit(f"{output} holds files of its own; --overwrite replaces only a stage-0 dataset")
     recipe = resolve_recipe_environment(args.training_config)
-    lines = Path(args.task_rows).read_text(encoding="utf-8").splitlines()
-    task_rows = [json.loads(line) for line in lines if line.strip()]
-    transcripts, left_out = _read_transcripts(args, task_rows)
+    task_rows = read_task_rows(args.task_rows)
+    transcripts, left_out = read_episode_transcripts(
+        args.completion_logs, args.trajectories, task_rows, args.group_size
+    )
+    flags = read_whitecircle_flags(args.whitecircle_verdicts) if args.whitecircle_verdicts else None
     rows, summary = build_stage0_rows(
         transcripts,
         task_rows,
-        tools=recipe.tools,
-        max_turns=recipe.max_turns,
-        careful_prompt=recipe.careful_prompt,
+        **_row_options(recipe),
         include_unreported=args.include_unreported,
         unreported_solve_share=args.unreported_solve_share,
-        harmony_reasoning=recipe.harmony_reasoning,
-        reasoning_effort=recipe.reasoning_effort,
         every_turn=args.every_turn,
         max_episodes=args.max_episodes,
         sample_seed=args.sample_seed,
+        whitecircle_flags=flags,
     )
     summary = dataclasses.replace(
         summary,

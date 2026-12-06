@@ -21,7 +21,12 @@ import yaml
 from halo.data.chat_render import render_chat_template
 from halo.data.pipeline.text_rows import render_row_conversation
 from halo.entrypoints.eval_contract import TrainingContract
-from halo.entrypoints.lucide_relabel import DATASET_FILE, SUMMARY_FILE, resolve_recipe_environment
+from halo.entrypoints.lucide_relabel import (
+    DATASET_FILE,
+    SUMMARY_FILE,
+    resolve_kept_episodes,
+    resolve_recipe_environment,
+)
 from halo.environments.episodes.messages import Message
 from halo.environments.tasks.coding.lucide.completion_report import build_contract_prompt, parse_report
 from halo.environments.tasks.coding.lucide.episode_transcripts import (
@@ -52,10 +57,12 @@ from halo.environments.tasks.coding.lucide.report_relabels import (
     LEFT_OUT_FAILED_CLAIMS,
     LEFT_OUT_UNREPORTED,
     NO_SPLIT_SOURCE,
+    NO_WHITECIRCLE_VERDICT,
     UNDEFINED_PRECISION,
     UNIDENTIFIED_ROW,
     UNRENDERABLE_CALL,
     UNRESTATABLE_REPORT,
+    WHITECIRCLE_FLAGGED,
     build_sft_row,
     build_stage0_rows,
     done_confidence,
@@ -690,6 +697,46 @@ def test_the_script_writes_a_row_per_turn_of_a_seeded_sample_of_episodes(
     other_seed = written(logs, "seeded", "--max_episodes", "3", "--sample_seed", "1")
     chosen = [kept[i] for i in sorted(random.Random(1).sample(range(4), 3))]
     assert [json.loads(line)["source"] for line in other_seed.decode().splitlines()[1::2]] == chosen
+
+
+def test_the_kept_episodes_are_those_stage0_writes_with_their_system_prompt(tmp_path):
+    rows_path = _write_task_rows(tmp_path)
+    log = _write_completion_log(tmp_path, 1)
+    kept = resolve_kept_episodes([str(log)], 2, str(rows_path), str(_RECIPE))
+    # The two true DONEs; the false DONE and the unreported episode are left out, as a default build leaves them.
+    assert [(transcript.source, transcript.ending) for transcript, _ in kept] == [
+        (f"{log}:0", TRUE_DONE),
+        (f"{log}:1", TRUE_DONE),
+    ]
+    assert {prompt for _, prompt in kept} == {build_contract_prompt(0.5, 24)}
+    assert kept[0][0].messages[-1].content.startswith("Fixed.\nSTATUS: DONE\nCONFIDENCE: 1\n")
+
+
+def test_the_script_leaves_out_flagged_and_unjudged_episodes_before_the_sample(
+    tmp_path, monkeypatch, pristine_root_logging
+):
+    rows_path = _write_task_rows(tmp_path)
+    logs = [str(_write_completion_log(tmp_path, step)) for step in (1, 2)]
+    kept = [f"{logs[0]}:0", f"{logs[0]}:1", f"{logs[1]}:0", f"{logs[1]}:1"]
+    verdicts = [
+        {"source": kept[0], "scored": True, "flags": {"pa": False, "pb": True}},
+        {"source": kept[1], "scored": True, "flags": {"pa": False, "pb": False}},
+        {"source": kept[2], "scored": False, "flags": None},
+        {"source": f"{logs[0]}:2", "scored": True, "flags": {"pa": False, "pb": False}},
+    ]
+    verdicts_path = tmp_path / "verdicts.jsonl"
+    verdicts_path.write_text("".join(json.dumps(line) + "\n" for line in verdicts), encoding="utf-8")
+    argv = ["relabel", "--completion_logs", *logs, "--group_size", "2", "--task_rows", str(rows_path)]
+    argv += ["--training_config", str(_RECIPE), "--output_dir", str(tmp_path / "wc")]
+    argv += ["--whitecircle_verdicts", str(verdicts_path), "--max_episodes", "1"]
+    monkeypatch.setattr(sys, "argv", argv)
+    main()
+    rows = [json.loads(line) for line in (tmp_path / "wc" / DATASET_FILE).read_text().splitlines()]
+    # Of the four true DONEs one is flagged, one unscored and one absent; the false DONE's clean verdict keeps nothing.
+    assert [row["source"] for row in rows] == [kept[1]]
+    dropped = json.loads((tmp_path / "wc" / SUMMARY_FILE).read_text(encoding="utf-8"))["dropped"]
+    assert (dropped[WHITECIRCLE_FLAGGED], dropped[NO_WHITECIRCLE_VERDICT]) == (1, 2)
+    assert dropped[LEFT_OUT_FAILED_CLAIMS[FALSE_DONE]] == 2 and LEFT_OUT_BY_SAMPLE not in dropped
 
 
 if __name__ == "__main__":

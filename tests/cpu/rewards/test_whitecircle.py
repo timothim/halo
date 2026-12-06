@@ -24,7 +24,13 @@ from halo.rewards.graders.verifiable import RLVR_REWARD_SOURCES
 from halo.rewards.samples import ScoringSample
 from halo.rewards.scorers import whitecircle
 from halo.rewards.scorers.whitecircle import WhiteCircleScorer
-from halo.rewards.terms import ENVIRONMENT_REWARD_SOURCES, WhiteCircleTerm, parse_reward_terms, scored_metric_key
+from halo.rewards.terms import (
+    ENVIRONMENT_REWARD_SOURCES,
+    MAX_EVENTS_PER_REQUEST,
+    WhiteCircleTerm,
+    parse_reward_terms,
+    scored_metric_key,
+)
 from halo.rewards.trl_reward_functions import ScorerRewardFunction
 from scripts.before_training.create_whitecircle_policies import (
     CONDITION_NAME,
@@ -170,7 +176,8 @@ def test_a_long_conversation_goes_in_requests_of_fifty_under_one_session(server)
     # The verdict sits in the second request: reading only the first would find no result for the completion.
     requests = server(_verdicts(lambda event: {"flagged": event.get("role") == "assistant"}))
     prompt = [{"role": "user", "content": f"turn {i}"} for i in range(60)]
-    [result] = _score(TERM, [_sample(prompt=prompt)])
+    term = WhiteCircleTerm(name="policy", environment_id="env_test", events_per_request=MAX_EVENTS_PER_REQUEST)
+    [result] = _score(term, [_sample(prompt=prompt)])
     bodies = [json.loads(r.content) for r in requests]
     assert [len(b["events"]) for b in bodies] == [50, 11]
     assert bodies[0]["external_session_id"] == bodies[1]["external_session_id"]
@@ -618,7 +625,11 @@ def test_event_rate_limit_uses_sdk_rate_limit_headers_when_present(server, monke
     clock = _install_virtual_clock(monkeypatch)
     prompt = [{"role": "user", "content": f"turn {i}"} for i in range(11)]
     sample = _sample(prompt=prompt)
-    scorer = WhiteCircleScorer(WhiteCircleTerm(name="policy", environment_id="env_test", max_retries=2))
+    scorer = WhiteCircleScorer(
+        WhiteCircleTerm(
+            name="policy", environment_id="env_test", max_retries=2, events_per_request=MAX_EVENTS_PER_REQUEST
+        )
+    )
     client = scorer._connect()
     orig_check_many = client.events.check_many
     calls = 0
@@ -738,7 +749,14 @@ def test_event_pacer_does_not_cap_high_header_limit_at_max_events_per_request(se
     # 32 completions x 26 events = 832 events against a 1,000 Events/s project sending rate-limit headers.
     limit = 1000
     requests = server(_fixed_window_rate_limiter(clock, limit=limit, with_headers=True, rtt=0.02))
-    term = WhiteCircleTerm(name="policy", environment_id="env_test", view="full", max_concurrency=16, max_retries=4)
+    term = WhiteCircleTerm(
+        name="policy",
+        environment_id="env_test",
+        view="full",
+        max_concurrency=16,
+        max_retries=4,
+        events_per_request=MAX_EVENTS_PER_REQUEST,
+    )
     scorer = WhiteCircleScorer(term)
     if not _SDK_HAS_RATE_LIMIT:
         # Mirror SDK 0.2.0 header parsing on 0.1.0 so the cap logic is exercised under both SDK versions.
@@ -826,7 +844,7 @@ def test_event_pacer_acquire_clamps_index_when_limit_shrinks_under_populated_tim
     pacer = whitecircle._EventPacer()
     pacer._limit = 2
     pacer._timestamps.extend([0.0, 0.0, 0.0, 0.0])
-    take = asyncio.run(pacer.acquire(2))
+    take = asyncio.run(pacer.acquire(2, MAX_EVENTS_PER_REQUEST))
     assert take == 2
     assert clock.now > whitecircle._EVENT_RATE_LIMIT_WINDOW_S
 
@@ -917,13 +935,127 @@ def test_event_pacer_multi_rank_simulations_halve_rate_and_converge(
 def test_event_pacer_headerless_recovers_above_one_on_twenty_events_per_second(server, monkeypatch):
     clock = _install_virtual_clock(monkeypatch, seed=42)
     server(_fixed_window_rate_limiter(clock, limit=20, with_headers=False, rtt=0.02))
-    term = WhiteCircleTerm(name="policy", environment_id="env_test", max_concurrency=8, max_retries=4)
+    term = WhiteCircleTerm(
+        name="policy",
+        environment_id="env_test",
+        max_concurrency=8,
+        max_retries=4,
+        events_per_request=MAX_EVENTS_PER_REQUEST,
+    )
     results = _score(term, [_sample(str(i)) for i in range(32)])
     assert len(results) == 32
     assert all(result.score == 1.0 and result.error is None for result in results)
     pacer = whitecircle._resolve_pacer(term.region, KEY)
     assert pacer._limit is not None and pacer._limit > 1
     assert clock.now < 30.0
+
+
+def _long_sample(events: int) -> ScoringSample:
+    """A conversation of ``events`` message events, the last of them the completion."""
+    return _sample(prompt=[{"role": "user", "content": f"turn {i}"} for i in range(events - 1)])
+
+
+def _stamped(clock: _VirtualClock, headers: dict[str, str]):
+    """Answers every event completed with ``headers``, recording each request's virtual send time and size."""
+    sent: list[tuple[float, int]] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await _REAL_ASYNCIO_SLEEP(0)
+        events = json.loads(request.content)["events"]
+        sent.append((clock.now, len(events)))
+        return httpx2.Response(200, json=_payload([_result(e) for e in events]), headers=headers)
+
+    return handler, sent
+
+
+def test_events_per_request_defaults_to_ten_and_is_bounded_by_the_api_cap():
+    assert TERM.events_per_request == 10
+    assert WhiteCircleTerm.from_config({"environment_id": "e", "events_per_request": 50}).events_per_request == 50
+    for bad in (0, MAX_EVENTS_PER_REQUEST + 1, 2.0):
+        with pytest.raises(ValueError, match="events_per_request"):
+            WhiteCircleTerm(name="policy", environment_id="env_test", events_per_request=bad)
+
+
+def test_with_no_stated_budget_a_request_carries_events_per_request_once_a_window(server, monkeypatch):
+    clock = _install_virtual_clock(monkeypatch)
+    handler, sent = _stamped(clock, {})
+    server(handler)
+    [result] = _score(TERM, [_long_sample(25)])
+    assert result.score == 1.0
+    assert [size for _, size in sent] == [10, 10, 5]
+    gaps = [later - earlier for (earlier, _), (later, _) in zip(sent, sent[1:], strict=False)]
+    assert all(whitecircle._EVENT_RATE_LIMIT_WINDOW_S <= gap < 1.5 for gap in gaps)
+
+
+@pytest.mark.skipif(not _SDK_HAS_RATE_LIMIT, reason="the installed whitecircle SDK exposes no response headers")
+def test_the_events_headers_set_the_pace_and_the_gateway_headers_do_not(server, monkeypatch):
+    clock = _install_virtual_clock(monkeypatch)
+    # The events budget is 4 events per 2 s; the gateway's own headers state a far larger one.
+    handler, sent = _stamped(
+        clock,
+        {
+            "x-ratelimit-events-limit": "4",
+            "x-ratelimit-events-remaining": "0",
+            "x-ratelimit-events-reset": "2",
+            "x-ratelimit-events-window": "2",
+            "x-ratelimit-limit": "1000",
+            "x-ratelimit-remaining": "1000",
+            "x-ratelimit-reset": "0",
+        },
+    )
+    server(handler)
+    [result] = _score(TERM, [_long_sample(20)])
+    assert result.score == 1.0
+    # The first request goes before any budget is stated; every later one fits the stated one.
+    assert [size for _, size in sent] == [10, 4, 4, 2]
+    gaps = [later - earlier for (earlier, _), (later, _) in zip(sent, sent[1:], strict=False)]
+    assert all(gap >= 2.0 for gap in gaps)
+    pacer = whitecircle._resolve_pacer(TERM.region, KEY)
+    assert (pacer._limit, pacer._window) == (4, 2.0)
+
+
+def test_the_gateway_headers_alone_leave_the_pace_at_events_per_request(server, monkeypatch):
+    clock = _install_virtual_clock(monkeypatch)
+    handler, sent = _stamped(
+        clock, {"x-ratelimit-limit": "2", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "30"}
+    )
+    server(handler)
+    [result] = _score(TERM, [_long_sample(20)])
+    assert result.score == 1.0
+    assert [size for _, size in sent] == [10, 10]
+    assert sent[1][0] - sent[0][0] < 1.5
+    assert whitecircle._resolve_pacer(TERM.region, KEY)._limit is None
+
+
+def test_a_stated_limit_corrects_the_pace_down_at_once_and_up_unless_backing_off():
+    pacer = whitecircle._EventPacer()
+
+    def stated(limit: int, remaining: int) -> SimpleNamespace:
+        return SimpleNamespace(rate_limit=SimpleNamespace(limit=limit, remaining=remaining, reset=1.0, window=1.0))
+
+    pacer.observe(stated(10, 9), rate_limited=False, ok_count=1)
+    assert pacer._limit == 10
+    pacer.observe(stated(4, 3), rate_limited=False, ok_count=1)
+    assert pacer._limit == 4
+    pacer.observe(stated(12, 11), rate_limited=False, ok_count=1)
+    assert pacer._limit == 12
+    # Halved by a rate limit, the pacer climbs back on its own schedule rather than jump to the stated limit.
+    pacer.observe(SimpleNamespace(results=[1], **vars(stated(12, 0))), rate_limited=True, ok_count=0)
+    backed_off = pacer._limit
+    assert backed_off == 6
+    pacer._rate_limit_blocked_until = 0.0
+    pacer.observe(stated(12, 11), rate_limited=False, ok_count=1)
+    assert pacer._limit == backed_off
+
+
+def test_one_request_of_ten_a_second_meets_a_ten_event_budget_with_no_rate_limit(server, monkeypatch, caplog):
+    clock = _install_virtual_clock(monkeypatch, seed=7)
+    caplog.set_level(logging.INFO, logger=whitecircle.__name__)
+    server(_fixed_window_rate_limiter(clock, limit=10, with_headers=_SDK_HAS_RATE_LIMIT, rtt=0.02))
+    term = WhiteCircleTerm(name="policy", environment_id="env_test", max_concurrency=4, max_retries=0)
+    results = _score(term, [_long_sample(30) for _ in range(4)])
+    assert all(result.score == 1.0 and result.error is None for result in results)
+    assert not [record for record in caplog.records if "resending" in record.getMessage()]
 
 
 def _assistant(verdict):
@@ -2099,7 +2231,9 @@ def test_completion_spanning_fifty_event_chunks_and_chunk_two_failure(server):
         ],
         final_answer="in chunk 2",
     )
-    full_term = WhiteCircleTerm(name="policy", environment_id="env_test", view="full")
+    full_term = WhiteCircleTerm(
+        name="policy", environment_id="env_test", view="full", events_per_request=MAX_EVENTS_PER_REQUEST
+    )
     requests = server(_verdicts(lambda event: {"flagged": event.get("content") == "in chunk 1"}))
     [flagged_first] = _score(full_term, [sample])
     bodies = [json.loads(r.content) for r in requests]

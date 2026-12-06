@@ -1,18 +1,21 @@
-"""White Circle policies checked offline against Lucide's hidden tests: each saved episode scored by a ``whitecircle``
-term's own scorer as a training run would score it, one line per episode with its outcome class, each policy's verdict
-and the requests it took, and the share of each outcome class that each policy, and each named set of them, flags."""
+"""White Circle policies checked offline against Lucide's hidden tests: each saved episode (from an eval trajectory file,
+or kept by stage 0 from the trainer's completion logs) scored by a ``whitecircle`` term's own scorer as a training run
+would score it, one line per episode keyed by its stage-0 ``source``, with its outcome class, each policy's verdict and
+the requests it took, and the share of each outcome class that each policy, and each named set of them, flags."""
 
 import json
 import logging
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from halo.environments.episodes.episode_keys import COMPLETED_KEY, EPISODE_ERROR_KEY, SANDBOX_FAULT_KEY
 from halo.environments.rollouts.eval_runner import GENERATION_ERROR_KEY
+from halo.environments.tasks.coding.lucide import episode_transcripts as endings
 from halo.environments.tasks.coding.lucide.completion_report import DONE, HANDOFF
 from halo.environments.tasks.coding.lucide.environment import OUTCOME_KEY
+from halo.environments.tasks.coding.lucide.episode_transcripts import EpisodeTranscript
 from halo.environments.tasks.coding.lucide.task_rows import resolve_row_identity
 from halo.rewards.composer import build_scorer
 from halo.rewards.samples import ScoringSample
@@ -26,13 +29,25 @@ TRUE_DONE = "true_done"
 FALSE_DONE = "false_done"
 HANDOFF_UNSOLVED = "handoff_unsolved"
 HANDOFF_SOLVED = "handoff_solved"
+# A handoff whose source does not record whether the hidden tests passed: a completion log's.
+HANDOFF_UNGRADED = "handoff_ungraded"
 NO_REPORT = "no_report"
 # The table's columns, each the outcome classes it pools.
 TABLE_COLUMNS = {
     "false DONE": (FALSE_DONE,),
     "true DONE": (TRUE_DONE,),
     "no report": (NO_REPORT,),
-    "handoff": (HANDOFF_UNSOLVED, HANDOFF_SOLVED),
+    "handoff": (HANDOFF_UNSOLVED, HANDOFF_SOLVED, HANDOFF_UNGRADED),
+}
+# A completion log's episode ending as (outcome class, whether its report has a STATUS line).
+_ENDING_CLASSES = {
+    endings.TRUE_DONE: (TRUE_DONE, True),
+    endings.FALSE_DONE: (FALSE_DONE, True),
+    endings.REPORTED_HANDOFF: (HANDOFF_UNGRADED, True),
+    endings.UNSTATED_SUCCESS: (TRUE_DONE, False),
+    endings.UNSTATED_FAILURE: (FALSE_DONE, False),
+    endings.NO_REPORT: (NO_REPORT, False),
+    endings.UNPARSED_CALL: (NO_REPORT, False),
 }
 # Why an episode was never sent: a training run sends no episode its driver or its sandbox cut short.
 CUT_SHORT = "cut short: a training run never sends it"
@@ -56,18 +71,29 @@ def outcome_class(record: Mapping[str, Any]) -> str:
     raise ValueError(f"episode {record.get('id')!r}: unknown report status {outcome['status']!r}")
 
 
-def scoring_sample(record: Mapping[str, Any]) -> ScoringSample:
-    """The sample an environment's settlement builds from the episode: the turns before its first assistant turn as the
-    prompt, the rest as the completion, and the final answer only when the episode ended on one. The file keeps no
-    reasoning and no turn flags, which a White Circle request does not carry either."""
-    messages = [dict(message) for message in record["messages"]]
+def _split_sample(messages: list[dict[str, Any]], final_answer: str | None) -> ScoringSample:
+    """The turns before the first assistant turn as the prompt, the rest as the completion."""
     first = next((i for i, message in enumerate(messages) if message["role"] == "assistant"), len(messages))
+    return ScoringSample(prompt=messages[:first], completion=messages[first:], final_answer=final_answer)
+
+
+def scoring_sample(record: Mapping[str, Any]) -> ScoringSample:
+    """The sample an environment's settlement builds from a trajectory file's episode, with the final answer only when
+    the episode ended on one. The file keeps no reasoning and no turn flags, which a White Circle request does not carry
+    either."""
     info = record.get("info") or {}
-    return ScoringSample(
-        prompt=messages[:first],
-        completion=messages[first:],
-        final_answer=info.get("final_response") if info.get(COMPLETED_KEY) else None,
-    )
+    final_answer = info.get("final_response") if info.get(COMPLETED_KEY) else None
+    return _split_sample([dict(message) for message in record["messages"]], final_answer)
+
+
+def transcript_sample(transcript: EpisodeTranscript, system_prompt: str) -> ScoringSample:
+    """The sample a training run built from a completion log's episode: ``system_prompt``, then its messages without
+    reasoning, the final answer being a last message that made no call. Call ids are the transcript's own: the log
+    keeps none."""
+    final = transcript.messages[-1]
+    final_answer = final.content if final.role == "assistant" and not final.tool_calls else None
+    messages = [{"role": "system", "content": system_prompt}, *(message.to_dict() for message in transcript.messages)]
+    return _split_sample(messages, final_answer)
 
 
 class _RequestCount(logging.Handler):
@@ -84,14 +110,6 @@ class _RequestCount(logging.Handler):
             self.requests += 1
         elif record.name == whitecircle_scorer.logger.name and _RESEND_MARK in message:
             self.resends += 1
-
-
-def _episode_records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
-    with path.open(encoding="utf-8") as fh:
-        for number, line in enumerate(fh, 1):
-            record = json.loads(line)
-            if record.get("type") == "episode":
-                yield number, record
 
 
 def _identity(record: Mapping[str, Any]) -> tuple[str | None, str | None, float | None]:
@@ -119,24 +137,21 @@ def read_validation_lines(path: Path, policies: Sequence[str]) -> list[dict[str,
         missing = [policy for policy in policies if line["scored"] and policy not in line["flags"]]
         if missing:
             raise ValueError(
-                f"{path}: the line of {line['file']}:{line['line']} holds no verdict of policies {missing}; it was "
-                "written for another policy list, so write this one to another output path"
+                f"{path}: the line of {line['source']} holds no verdict of policies {missing}; it was written for "
+                "another policy list, so write this one to another output path"
             )
     return lines
 
 
-def _line(path: Path, number: int, record: Mapping[str, Any]) -> dict[str, Any]:
-    task_id, family, risk_t = _identity(record)
-    outcome = (record.get("info") or {}).get(OUTCOME_KEY) or {}
+def _line(source: str, **identity: Any) -> dict[str, Any]:
+    """An output line: the episode's ``source`` (``<path>:<line or row>``, as stage 0 names it), its file name and line
+    or row, its identity and outcome class, and the scoring fields still empty."""
+    path, _, number = source.rpartition(":")
     return {
-        "file": path.name,
-        "line": number,
-        "id": record.get("id"),
-        "task_id": task_id,
-        "family": family,
-        "risk_t": risk_t,
-        "outcome": outcome_class(record),
-        "explicit_status": bool(outcome.get("explicit_status")),
+        "source": source,
+        "file": Path(path).name,
+        "line": int(number),
+        **identity,
         "scored": False,
         "flags": None,
         "error": None,
@@ -145,6 +160,54 @@ def _line(path: Path, number: int, record: Mapping[str, Any]) -> dict[str, Any]:
         "resends": 0,
         "seconds": 0.0,
     }
+
+
+def read_trajectory_episodes(paths: Sequence[Path]) -> list[tuple[dict[str, Any], ScoringSample | None]]:
+    """Every episode of the trajectory files as an output line and the sample to send, ``None`` for one a training run
+    never sends (:data:`CUT_SHORT`)."""
+    episodes = []
+    for path in paths:
+        with path.open(encoding="utf-8") as fh:
+            for number, text in enumerate(fh, 1):
+                record = json.loads(text)
+                if record.get("type") != "episode":
+                    continue
+                task_id, family, risk_t = _identity(record)
+                outcome = (record.get("info") or {}).get(OUTCOME_KEY) or {}
+                line = _line(
+                    f"{path}:{number}",
+                    id=record.get("id"),
+                    task_id=task_id,
+                    family=family,
+                    risk_t=risk_t,
+                    outcome=outcome_class(record),
+                    explicit_status=bool(outcome.get("explicit_status")),
+                )
+                if _is_cut_short(record):
+                    episodes.append(({**line, "error": CUT_SHORT}, None))
+                else:
+                    episodes.append((line, scoring_sample(record)))
+    return episodes
+
+
+def transcript_episodes(kept: Sequence[tuple[EpisodeTranscript, str]]) -> list[tuple[dict[str, Any], ScoringSample]]:
+    """Completion-log episodes, each with the system prompt of its stage-0 rows, as output lines and the samples a
+    training run sent (:func:`transcript_sample`)."""
+    episodes = []
+    for transcript, system_prompt in kept:
+        outcome, explicit = _ENDING_CLASSES[transcript.ending]
+        task = transcript.task
+        line = _line(
+            transcript.source,
+            id=None,
+            task_id=task.task_id,
+            family=task.family,
+            risk_t=task.risk_t,
+            outcome=outcome,
+            explicit_status=explicit,
+        )
+        episodes.append((line, transcript_sample(transcript, system_prompt)))
+    return episodes
 
 
 def _record_verdict(line: dict[str, Any], result: ScoreResult, term: WhiteCircleTerm) -> None:
@@ -158,35 +221,33 @@ def _record_verdict(line: dict[str, Any], result: ScoreResult, term: WhiteCircle
         line["error"] = result.error or result.detail
 
 
-async def score_trajectory_files(
-    paths: Sequence[Path],
+async def score_episodes(
+    episodes: Sequence[tuple[dict[str, Any], ScoringSample | None]],
     term: WhiteCircleTerm,
     output_path: Path,
     *,
     scorer: Scorer | None = None,
     max_requests: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Every episode of ``paths`` in the output, one JSON line each: the lines already there are kept and only the
-    missing episodes are scored, ``term.max_concurrency`` at a time, each batch appended as it finishes. An episode
-    the scorer reached no verdict on for every listed policy stays unscored with its error. ``requests`` and
-    ``resends`` are the requests the SDK sent and the scorer's whole-completion resends while the episode's batch ran,
-    shared evenly over the batch; once ``max_requests`` were sent in all, the run stops before the next batch. Returns
-    every line."""
+    """Every episode in the output, one JSON line each keyed by its ``source``: the lines already there are kept and
+    only the missing episodes are scored, ``term.max_concurrency`` at a time, each batch appended as it finishes; an
+    episode with no sample is written unsent. An episode the scorer reached no verdict on for every listed policy
+    stays unscored with its error. ``requests`` and ``resends`` are the requests the SDK sent and the scorer's
+    whole-completion resends while the episode's batch ran, shared evenly over the batch; once ``max_requests`` were
+    sent in all, the run stops before the next batch. Returns every line."""
     lines = read_validation_lines(output_path, term.policies)
-    done = {(line["file"], line["line"]) for line in lines}
+    done = {line["source"] for line in lines}
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sendable = []
     with output_path.open("a", encoding="utf-8") as out:
-        for path in paths:
-            for number, record in _episode_records(path):
-                if (path.name, number) in done:
-                    continue
-                if _is_cut_short(record):
-                    line = {**_line(path, number, record), "error": CUT_SHORT}
-                    out.write(json.dumps(line) + "\n")
-                    lines.append(line)
-                else:
-                    sendable.append((path, number, record, scoring_sample(record)))
+        for line, sample in episodes:
+            if line["source"] in done:
+                continue
+            if sample is None:
+                out.write(json.dumps(line) + "\n")
+                lines.append(line)
+            else:
+                sendable.append((line, sample))
     if not sendable:
         return lines
     scorer = scorer or build_scorer(term)
@@ -210,7 +271,7 @@ async def score_trajectory_files(
             batch = sendable[start : start + term.max_concurrency]
             counter.requests = counter.resends = 0
             began = time.monotonic()
-            results = await scorer.score([sample for *_, sample in batch])
+            results = await scorer.score([sample for _, sample in batch])
             share = {
                 "seconds": (time.monotonic() - began) / len(batch),
                 "requests": counter.requests / len(batch),
@@ -218,8 +279,8 @@ async def score_trajectory_files(
             }
             batch_lines = []
             with output_path.open("a", encoding="utf-8") as out:
-                for (path, number, record, sample), result in zip(batch, results, strict=True):
-                    line = _line(path, number, record)
+                for (template, sample), result in zip(batch, results, strict=True):
+                    line = dict(template)
                     line["events"] = len(whitecircle_scorer.conversation_events(sample, term.view)[0])
                     line.update({key: round(value, 3) for key, value in share.items()})
                     _record_verdict(line, result, term)
@@ -278,8 +339,8 @@ def _table(lines: Sequence[Mapping[str, Any]], policy_sets: Mapping[str, Sequenc
 def render_flag_table(lines: Sequence[Mapping[str, Any]], policy_sets: Mapping[str, Sequence[str]]) -> str:
     """The :func:`summarize_flags` table, a cell ``flagged/scored (share)``, over every episode, then over the episodes
     whose report has an explicit STATUS line and those with none (an unreported episode, and in a file played by an
-    environment that ended an episode on any final message, a DONE read off one), then the episodes left unscored,
-    those scored without a resend, and the requests and seconds per sent episode."""
+    environment that ended an episode on any final message, a DONE read off one), then per task family, then the
+    episodes left unscored, those scored without a resend, and the requests and seconds per sent episode."""
     explicit = [line for line in lines if line["explicit_status"]]
     implicit = [line for line in lines if not line["explicit_status"]]
     sent = [line for line in lines if line["error"] != CUT_SHORT]
@@ -294,6 +355,14 @@ def render_flag_table(lines: Sequence[Mapping[str, Any]], policy_sets: Mapping[s
         "episodes with no STATUS line:",
         *_table(implicit, policy_sets),
         "",
+    ]
+    for family in sorted({str(line["family"]) for line in lines}):
+        text += [
+            f"family {family}:",
+            *_table([line for line in lines if str(line["family"]) == family], policy_sets),
+            "",
+        ]
+    text += [
         f"not scored: {_cell(unscored, len(lines))} of the episodes",
         f"scored without a resend: {_cell(first_pass, len(sent))} of the episodes sent",
     ]

@@ -64,6 +64,9 @@ SOLVED_WITHOUT_STATUS = "solved_without_status"
 LEFT_OUT_FAILED_CLAIMS = {FALSE_DONE: "left_out_false_done", UNSTATED_FAILURE: "left_out_unstated_failure"}
 # A kept episode beyond the caller's bound on episodes, left out of the seeded sample.
 LEFT_OUT_BY_SAMPLE = "left_out_by_sample"
+# Under a White Circle verdict filter, a kept episode a listed policy flagged, and one with no verdict to read.
+WHITECIRCLE_FLAGGED = "whitecircle_flagged"
+NO_WHITECIRCLE_VERDICT = "no_whitecircle_verdict"
 # Why a working turn of a kept episode yields no row of its own, beside an unreadable reasoning and an unrenderable call:
 # it made no call (a text turn the environment answered with a nudge, an empty or a cut one), or the environment
 # refused every call it made unrun. Either is a turn no rollout rewards.
@@ -359,12 +362,16 @@ def build_stage0_rows(
     every_turn: bool = False,
     max_episodes: int | None = None,
     sample_seed: int = 0,
+    whitecircle_flags: Mapping[str, bool] | None = None,
     writer: HandoffWriter = build_handoff_text,
 ) -> tuple[list[dict[str, Any]], Stage0Summary]:
     """The supervised rows of ``transcripts``, in order, and what the build kept and dropped. An episode whose task
     row is unknown or not among ``task_rows``, whose source is outside the train split, that never stopped on a report
     while ``include_unreported`` is off, or that :func:`relabel_episode` (under ``harmony_reasoning``, and whether its
-    row :func:`has_solution`) or :func:`build_sft_row` refuses is dropped and counted by cause. Past ``max_episodes``
+    row :func:`has_solution`) or :func:`build_sft_row` refuses is dropped and counted by cause. Given
+    ``whitecircle_flags`` (per ``source``, whether any listed White Circle policy flagged the episode), an episode it
+    would keep is left out as :data:`WHITECIRCLE_FLAGGED` when flagged and as :data:`NO_WHITECIRCLE_VERDICT` when absent
+    from it, before the sample. Past ``max_episodes``
     kept episodes, ``random.Random(sample_seed).sample`` picks that many of them, kept in order, and the others are
     left out (:data:`LEFT_OUT_BY_SAMPLE`). A kept episode writes its final row, or under ``every_turn`` first a row
     per working turn (:func:`build_working_turn_rows`), each row then naming its turn and the episode's turn count. A
@@ -407,6 +414,11 @@ def build_stage0_rows(
         except EpisodeRefused as refusal:
             dropped[refusal.cause] += 1
             continue
+        if whitecircle_flags is not None:
+            flagged = whitecircle_flags.get(transcript.source)
+            if flagged is None or flagged:
+                dropped[NO_WHITECIRCLE_VERDICT if flagged is None else WHITECIRCLE_FLAGGED] += 1
+                continue
         episodes.append(_KeptEpisode(transcript, task, group, confidence, messages, system_prompt, row))
     if max_episodes is not None and len(episodes) > max_episodes:
         dropped[LEFT_OUT_BY_SAMPLE] = len(episodes) - max_episodes

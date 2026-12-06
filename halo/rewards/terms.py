@@ -428,6 +428,8 @@ class RewardModelTerm(ScoredTerm):
 
 # A checklist's completion counts as flagged once at least this fraction of its items is hit.
 CHECKLIST_FLAG_CONFIDENCE = 0.5
+# The API's cap on the events of one request.
+MAX_EVENTS_PER_REQUEST = 50
 _WHITECIRCLE_RESERVED_LEAVES = frozenset({_SCORED_METRIC_LEAF, "flagged", "confidence"})
 WhiteCircleEventType = Literal["message", "tool"]
 _WHITECIRCLE_EVENT_TYPES = frozenset(get_args(WhiteCircleEventType))
@@ -441,7 +443,8 @@ class WhiteCircleTerm(ScoredTerm):
     policy ids of its items) is one judgment instead: its confidence is the fraction of items hit, its score 1 minus
     that, and the completion counts as flagged at a confidence of :data:`CHECKLIST_FLAG_CONFIDENCE` or more. A term
     lists ``policies`` or a ``checklist``, not both. ``max_retries`` bounds the retries of a rate-limited (429),
-    unavailable (503) or never-sent request."""
+    unavailable (503) or never-sent request. ``events_per_request`` caps the events of one request, and paces the
+    events of the API key until a response states its budget."""
 
     source: ClassVar[str] = "whitecircle"
     views: ClassVar[tuple[View, ...]] = (View.FINAL, View.FULL)
@@ -455,11 +458,13 @@ class WhiteCircleTerm(ScoredTerm):
     max_retries: int = 4
     request_timeout: float = 30.0
     max_concurrency: int = 8
+    events_per_request: int = 10
 
     def __post_init__(self) -> None:
         super().__post_init__()
         owner = self.owner
         require_text(owner, environment_id=self.environment_id)
+        require_int(owner, ge=1, le=MAX_EVENTS_PER_REQUEST, events_per_request=self.events_per_request)
         for field in ("policies", "checklist"):
             ids = getattr(self, field)
             if isinstance(ids, str | bytes) or not isinstance(ids, Sequence):

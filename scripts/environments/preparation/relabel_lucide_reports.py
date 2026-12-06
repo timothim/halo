@@ -15,7 +15,8 @@ and u --unreported_solve_share.
 
 A kept episode writes one row ending on its report, or with --every_turn first one row per working turn ending on that
 turn's reasoning and call, so an SFT on each row's last turn trains the work as well as the report; --max_episodes
-bounds the episodes with a seeded sample.
+bounds the episodes with a seeded sample. --whitecircle_verdicts leaves out, before the sample, a kept episode that a
+White Circle policy flagged, and one with no verdict.
 
     python scripts/environments/preparation/relabel_lucide_reports.py \\
         --completion_logs <run>/completions/completions_000[0-9][0-9]/rank*.parquet --group_size 8 \\
@@ -96,6 +97,13 @@ def parse_args() -> argparse.Namespace:
         "order), written in that order. The others count as left_out_by_sample.",
     )
     p.add_argument("--sample_seed", type=int, default=0, help="The seed of the --max_episodes sample.")
+    p.add_argument(
+        "--whitecircle_verdicts",
+        help="The per-episode output of validate_lucide_policies.py on the same episodes, keyed by source (the path as "
+        "passed here, then the row or line). A kept episode that any policy of that run flagged is left out as "
+        "whitecircle_flagged, one the file holds no verdict for (unscored or absent) as no_whitecircle_verdict, both "
+        "before --max_episodes samples.",
+    )
     p.add_argument("--output_dir", required=True, help="Directory to write train.jsonl and summary.json to.")
     p.add_argument("--overwrite", action="store_true", help="Replace a stage-0 dataset already at --output_dir.")
     args = p.parse_args()
