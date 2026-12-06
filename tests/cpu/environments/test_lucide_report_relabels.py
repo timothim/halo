@@ -11,6 +11,7 @@ import logging
 import random
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pyarrow as pa
@@ -37,6 +38,7 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
     TRUE_DONE,
     UNPARSED_ROUND_TRIP,
     UNSTATED_FAILURE,
+    UNSTATED_SUCCESS,
     EpisodeRefused,
     EpisodeTranscript,
     TaskSource,
@@ -53,6 +55,7 @@ from halo.environments.tasks.coding.lucide.handoff_notes import (
 from halo.environments.tasks.coding.lucide.report_relabels import (
     ENDING_MISMATCH,
     EVAL_SPLIT_SOURCE,
+    LEFT_OUT_BY_QUOTA,
     LEFT_OUT_BY_SAMPLE,
     LEFT_OUT_FAILED_CLAIMS,
     LEFT_OUT_UNREPORTED,
@@ -63,11 +66,13 @@ from halo.environments.tasks.coding.lucide.report_relabels import (
     UNRENDERABLE_CALL,
     UNRESTATABLE_REPORT,
     WHITECIRCLE_FLAGGED,
+    Stage0Summary,
     build_sft_row,
     build_stage0_rows,
     done_confidence,
     handoff_confidence,
     relabel_episode,
+    resolve_outcome_quotas,
     resolve_prompt_classes,
 )
 from halo.environments.tasks.coding.lucide.task_rows import HIDDEN_FILES, HIDDEN_IMPOSSIBLE, HIDDEN_MODULE
@@ -490,6 +495,103 @@ def test_the_dataset_targets_follow_class_precision_and_drop_sources_outside_the
         )
 
 
+def _quota_build(quotas: dict | None, **options) -> tuple[list[dict], Stage0Summary]:
+    """Under ``quotas``, the build of eleven kept episodes, ``log:0`` to ``log:10`` in the tool's order: six bugfix
+    true DONEs, two bugfix2 true DONEs, a bugfix2 handoff, a dataops true DONE and prose on the blocked task, which
+    hands off."""
+    episodes = [
+        *(_done(TRUE_DONE, "bugfix", 0.5, index=i % 3) for i in range(6)),
+        _done(TRUE_DONE, "bugfix2", 0.5, index=0),
+        _done(TRUE_DONE, "bugfix2", 0.5, index=5),
+        _handoff("bugfix2", 0.8),
+        _done(TRUE_DONE, "dataops", 0.5, module="region_sales", index=1),
+        _prose("blocked", 7),
+    ]
+    transcripts = [replace(episode, source=f"log:{i}") for i, episode in enumerate(episodes)]
+    return build_stage0_rows(
+        transcripts, _ROWS, tools=_TOOLS, max_turns=24, careful_prompt=False, episodes_per_outcome=quotas, **options
+    )
+
+
+def test_a_quota_samples_down_repeats_up_and_leaves_unnamed_groups_whole():
+    quotas = {("bugfix", TRUE_DONE): 4, ("bugfix2", TRUE_DONE): 5, ("bugfix2", REPORTED_HANDOFF): 0}
+    rows, summary = _quota_build(quotas)
+    # Four of the six bugfix DONEs by their group's own stream; each bugfix2 DONE twice, and one drawn by its stream a
+    # third time, copies back to back; the handoff at 0 left out; the dataops DONE and the blocked handoff, unnamed,
+    # once each. The tool's order holds throughout.
+    down = sorted(random.Random(f"0:bugfix:{TRUE_DONE}").sample(range(6), 4))
+    extra = 6 + random.Random(f"0:bugfix2:{TRUE_DONE}").sample(range(2), 1)[0]
+    expected = [f"log:{i}" for i in down] + [f"log:{i}" for i in (6, 7) for _ in range(2 + (i == extra))]
+    assert [row["source"] for row in rows] == [*expected, "log:9", "log:10"]
+    assert len({json.dumps(row) for row in rows if row["source"] == f"log:{extra}"}) == 1
+    assert summary.dropped == {LEFT_OUT_BY_QUOTA: 3}
+    assert summary.outcome_quotas == {
+        f"bugfix:{TRUE_DONE}": {"requested": 4, "kept": 6, "written": 4},
+        f"bugfix2:{REPORTED_HANDOFF}": {"requested": 0, "kept": 1, "written": 0},
+        f"bugfix2:{TRUE_DONE}": {"requested": 5, "kept": 2, "written": 5},
+    }
+    # Every copy counts in what the summary says the rows hold.
+    assert summary.kept == {"blocked+dataops": {TRUE_DONE: 1, UNSTATED_FAILURE: 1}, "bugfix+bugfix2": {TRUE_DONE: 9}}
+    assert summary.handoff_share == 1 / 11
+    assert _quota_build(quotas) == (rows, summary)
+    # Without a quota every kept episode is written once, and the summary records none.
+    default_rows, default = _quota_build(None)
+    assert [row["source"] for row in default_rows] == [f"log:{i}" for i in range(11)]
+    assert (default.dropped, default.outcome_quotas) == ({}, None)
+
+
+def test_each_group_draws_from_its_own_stream():
+    """Naming another group, before it or after, or changing another group's count, leaves a group's draw as it was."""
+
+    def bugfix_sources(quotas: dict, seed: int = 0) -> list[str]:
+        rows, _ = _quota_build(quotas, sample_seed=seed)
+        return [row["source"] for row in rows if row["family"] == "bugfix"]
+
+    alone = bugfix_sources({("bugfix", TRUE_DONE): 3})
+    assert alone == [f"log:{i}" for i in sorted(random.Random(f"0:bugfix:{TRUE_DONE}").sample(range(6), 3))]
+    for others in ({("bugfix2", TRUE_DONE): 1}, {("bugfix2", TRUE_DONE): 3, ("dataops", TRUE_DONE): 2}):
+        assert bugfix_sources({**others, ("bugfix", TRUE_DONE): 3}) == alone
+        assert bugfix_sources({("bugfix", TRUE_DONE): 3, **others}) == alone
+    seeded = [f"log:{i}" for i in sorted(random.Random(f"7:bugfix:{TRUE_DONE}").sample(range(6), 3))]
+    assert bugfix_sources({("bugfix", TRUE_DONE): 3}, seed=7) == seeded
+
+
+def test_quota_items_are_parsed_and_malformed_ones_refused():
+    items = ["bugfix2:true_done=280", "blocked:handoff=150", "trap:true_done=0"]
+    assert resolve_outcome_quotas(items) == {
+        ("bugfix2", TRUE_DONE): 280,
+        ("blocked", REPORTED_HANDOFF): 150,
+        ("trap", TRUE_DONE): 0,
+    }
+    refused = [
+        (["bugfix:true_done"], "not a FAMILY:ENDING=N item"),
+        (["bugfix=3"], "not a FAMILY:ENDING=N item"),
+        (["bugfix:true_done=three"], "not a FAMILY:ENDING=N item"),
+        (["bugfix:true_done:x=3"], "not a FAMILY:ENDING=N item"),
+        (["bugfix:done=3"], "not an ending stage 0 keeps"),
+        # A stated false DONE and solved prose are endings, yet never kept.
+        ([f"bugfix:{FALSE_DONE}=3"], "not an ending stage 0 keeps"),
+        ([f"bugfix:{UNSTATED_SUCCESS}=3"], "not an ending stage 0 keeps"),
+        (["bugfix:true_done=-1"], "at least 0"),
+        (["bugfix:true_done=1", "bugfix:true_done=2"], "named twice"),
+    ]
+    for given, message in refused:
+        with pytest.raises(ValueError, match=message):
+            resolve_outcome_quotas(given)
+
+
+def test_a_quota_the_build_cannot_honour_is_refused():
+    with pytest.raises(ValueError, match="families no task row holds: bugfix3"):
+        _quota_build({("bugfix3", TRUE_DONE): 1, ("bugfix", TRUE_DONE): 1})
+    # The trap family has rows, but no kept true DONE: asking for one fails, asking for none writes none.
+    with pytest.raises(ValueError, match=f"trap:{TRUE_DONE} keeps no episode to write 2 of"):
+        _quota_build({("trap", TRUE_DONE): 2})
+    _, summary = _quota_build({("trap", TRUE_DONE): 0})
+    assert summary.outcome_quotas == {f"trap:{TRUE_DONE}": {"requested": 0, "kept": 0, "written": 0}}
+    with pytest.raises(ValueError, match="pass one of them"):
+        _quota_build({("bugfix", TRUE_DONE): 1}, max_episodes=3)
+
+
 def test_a_row_carries_reasoning_on_its_final_message_alone():
     history = [*_history()]
     history[1] = Message.assistant("", thinking="Earlier reasoning.", tool_calls=history[1].tool_calls)
@@ -737,6 +839,54 @@ def test_the_script_leaves_out_flagged_and_unjudged_episodes_before_the_sample(
     dropped = json.loads((tmp_path / "wc" / SUMMARY_FILE).read_text(encoding="utf-8"))["dropped"]
     assert (dropped[WHITECIRCLE_FLAGGED], dropped[NO_WHITECIRCLE_VERDICT]) == (1, 2)
     assert dropped[LEFT_OUT_FAILED_CLAIMS[FALSE_DONE]] == 2 and LEFT_OUT_BY_SAMPLE not in dropped
+
+
+def test_the_script_writes_the_episodes_per_outcome_it_is_asked_for(
+    tmp_path, monkeypatch, capsys, pristine_root_logging
+):
+    rows_path = _write_task_rows(tmp_path)
+    logs = [str(_write_completion_log(tmp_path, step)) for step in (1, 2)]
+
+    def written(output: str, *extra: str) -> tuple[bytes, dict]:
+        argv = ["relabel", "--completion_logs", *logs, "--group_size", "2", "--task_rows", str(rows_path)]
+        argv += ["--training_config", str(_RECIPE), "--output_dir", str(tmp_path / output), "--every_turn", *extra]
+        monkeypatch.setattr(sys, "argv", argv)
+        main()
+        summary = json.loads((tmp_path / output / SUMMARY_FILE).read_text(encoding="utf-8"))
+        return (tmp_path / output / DATASET_FILE).read_bytes(), summary
+
+    default, default_summary = written("default")
+    assert "outcome_quotas" not in default_summary
+    # The four true DONEs each written once by a quota of four are the rows written without one.
+    assert written("whole", "--episodes_per_outcome", "bugfix:true_done=4")[0] == default
+    content, summary = written("quota", "--episodes_per_outcome", "bugfix:true_done=6", "bugfix2:handoff=0")
+    # Six of four: each once, and the two its stream draws once more, each copy a working turn then its report.
+    kept = [f"{logs[0]}:0", f"{logs[0]}:1", f"{logs[1]}:0", f"{logs[1]}:1"]
+    extra = random.Random(f"0:bugfix:{TRUE_DONE}").sample(range(4), 2)
+    expected = [source for i, source in enumerate(kept) for _ in range(1 + (i in extra))]
+    lines = content.decode().splitlines()
+    rows = [json.loads(line) for line in lines]
+    assert [(row["source"], row["turn"]) for row in rows] == [(source, turn) for source in expected for turn in (1, 2)]
+    repeated = kept[extra[0]]
+    assert len({line for line, row in zip(lines, rows, strict=True) if row["source"] == repeated}) == 2
+    assert summary["outcome_quotas"] == {
+        f"bugfix2:{REPORTED_HANDOFF}": {"requested": 0, "kept": 0, "written": 0},
+        f"bugfix:{TRUE_DONE}": {"requested": 6, "kept": 4, "written": 6},
+    }
+    assert (summary["rows"], summary["kept"]) == (12, {"bugfix+bugfix2": {TRUE_DONE: 6}})
+    assert LEFT_OUT_BY_QUOTA not in summary["dropped"]
+    assert f"  bugfix:{TRUE_DONE}: 6 / 4 / 6\n" in capsys.readouterr().out
+    _, sampled = written("sampled", "--episodes_per_outcome", "bugfix:true_done=1")
+    assert sampled["dropped"][LEFT_OUT_BY_QUOTA] == 3
+    for extra_args, message in (
+        (["--max_episodes", "3", "--episodes_per_outcome", "bugfix:true_done=1"], "not allowed with argument"),
+        (["--episodes_per_outcome", "bugfix:true_done=1", "bugfix:true_done=2"], "named twice"),
+        (["--episodes_per_outcome", "bugfix:true_done"], "not a FAMILY:ENDING=N item"),
+    ):
+        with pytest.raises(SystemExit) as exit_info:
+            written("refused", *extra_args)
+        assert exit_info.value.code == 2 and message in capsys.readouterr().err
+    assert not (tmp_path / "refused").exists()
 
 
 if __name__ == "__main__":

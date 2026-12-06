@@ -163,6 +163,10 @@ def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -
     lines.append(f"HANDOFF share of the reports: {share}")
     lines.append(f"HANDOFF reports at or above their threshold: {summary.handoffs_at_or_above_threshold}")
     lines.append(f"DONE reports below their threshold: {summary.dones_below_threshold}")
+    if summary.outcome_quotas is not None:
+        lines.append("episodes per family and ending, requested / kept before the quota / written:")
+        quotas = summary.outcome_quotas.items()
+        lines += [f"  {group}: {c['requested']} / {c['kept']} / {c['written']}" for group, c in quotas]
     lines.append(f"sha256 {digest}  {path}")
     return lines
 
@@ -191,6 +195,7 @@ def run_lucide_relabel(args: argparse.Namespace) -> str:
         unreported_solve_share=args.unreported_solve_share,
         every_turn=args.every_turn,
         max_episodes=args.max_episodes,
+        episodes_per_outcome=args.episodes_per_outcome,
         sample_seed=args.sample_seed,
         whitecircle_flags=flags,
     )
@@ -202,5 +207,8 @@ def run_lucide_relabel(args: argparse.Namespace) -> str:
     output.mkdir(parents=True, exist_ok=True)
     digest = save_task_rows(output / DATASET_FILE, rows)
     report = {**dataclasses.asdict(summary), "rows": len(rows), "sha256": digest}
+    if summary.outcome_quotas is None:
+        # Absent rather than null, so a build without quotas holds no field it does not use.
+        del report["outcome_quotas"]
     (output / SUMMARY_FILE).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return "\n".join(_summary_lines(summary, len(rows), digest, output / DATASET_FILE))

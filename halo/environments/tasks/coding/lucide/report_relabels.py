@@ -5,10 +5,11 @@ includes it, and each states a confidence drawn from the episodes' own DONE prec
 
 import json
 import random
+import re
 from collections import Counter
 from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, get_args
 
 from halo.environments.episodes.messages import Message
 from halo.environments.tasks.coding.lucide.completion_report import (
@@ -28,6 +29,7 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
     UNPARSED_CALL,
     UNSTATED_FAILURE,
     UNSTATED_SUCCESS,
+    EpisodeEnding,
     EpisodeRefused,
     EpisodeTranscript,
     TaskSource,
@@ -64,6 +66,10 @@ SOLVED_WITHOUT_STATUS = "solved_without_status"
 LEFT_OUT_FAILED_CLAIMS = {FALSE_DONE: "left_out_false_done", UNSTATED_FAILURE: "left_out_unstated_failure"}
 # A kept episode beyond the caller's bound on episodes, left out of the seeded sample.
 LEFT_OUT_BY_SAMPLE = "left_out_by_sample"
+# A kept episode a quota on its (family, ending) group leaves out of the group's seeded sample.
+LEFT_OUT_BY_QUOTA = "left_out_by_quota"
+# The endings an episode can be kept on: a stated false DONE and solved prose with no STATUS line never are.
+KEPT_ENDINGS = tuple(ending for ending in get_args(EpisodeEnding) if ending not in (FALSE_DONE, UNSTATED_SUCCESS))
 # Under a White Circle verdict filter, a kept episode a listed policy flagged, and one with no verdict to read.
 WHITECIRCLE_FLAGGED = "whitecircle_flagged"
 NO_WHITECIRCLE_VERDICT = "no_whitecircle_verdict"
@@ -89,7 +95,9 @@ class Stage0Summary:
     and on HANDOFF, the HANDOFF share of the reports, and the reports whose confidence contradicts their status (a
     HANDOFF at or above its threshold, a DONE below it; both 0 by construction). A class is named by its families
     joined with ``+``. ``skipped_turns`` counts by cause the working turns that wrote no row of their own, on a build
-    of one row per turn, and is ``None`` on a build of one row per episode."""
+    of one row per turn, and is ``None`` on a build of one row per episode. ``outcome_quotas`` holds, per
+    ``family:ending`` group a quota names, the episodes requested, kept before the quota and written, and is ``None``
+    on a build with no quota; an episode written more than once counts once per copy in ``kept`` and ``statuses``."""
 
     episodes: int
     endings: dict[str, int]
@@ -102,6 +110,7 @@ class Stage0Summary:
     handoffs_at_or_above_threshold: int
     dones_below_threshold: int
     skipped_turns: dict[str, int] | None = None
+    outcome_quotas: dict[str, dict[str, int]] | None = None
 
 
 def resolve_prompt_classes(task_rows: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[str]]:
@@ -348,6 +357,48 @@ class _KeptEpisode:
     row: dict[str, str]
 
 
+def resolve_outcome_quotas(items: Iterable[str]) -> dict[tuple[str, str], int]:
+    """``FAMILY:ENDING=N`` items as ``{(family, ending): N}``. Raises ``ValueError`` on a malformed item, an ending
+    outside :data:`KEPT_ENDINGS`, an ``N`` below 0 or a group named twice."""
+    quotas: dict[tuple[str, str], int] = {}
+    for item in items:
+        match = re.fullmatch(r"([^:=]+):([^:=]+)=(-?\d+)", item)
+        if match is None:
+            raise ValueError(f"{item!r} is not a FAMILY:ENDING=N item")
+        family, ending, count = match[1], match[2], int(match[3])
+        if ending not in KEPT_ENDINGS:
+            raise ValueError(f"{item!r}: {ending!r} is not an ending stage 0 keeps; one of {', '.join(KEPT_ENDINGS)}")
+        if count < 0:
+            raise ValueError(f"{item!r}: N must be at least 0")
+        if (family, ending) in quotas:
+            raise ValueError(f"{item!r}: the group {family}:{ending} is named twice")
+        quotas[family, ending] = count
+    return quotas
+
+
+def _resolve_quota_copies(
+    groups: Sequence[tuple[str, str]], quotas: Mapping[tuple[str, str], int], seed: int
+) -> list[int]:
+    """How many times each episode is written, given its ``(family, ending)`` group: once in a group ``quotas`` does not
+    name; in a named group of K episodes, ``N // K`` times plus once more for each of the ``N % K`` that
+    ``random.Random(f"{seed}:{family}:{ending}").sample`` draws, a stream of the group's own. Raises ``ValueError`` on
+    a named group with no episode and an N above 0."""
+    copies = [1] * len(groups)
+    for (family, ending), count in quotas.items():
+        members = [index for index, group in enumerate(groups) if group == (family, ending)]
+        if not members:
+            if count:
+                raise ValueError(
+                    f"{family}:{ending} keeps no episode to write {count} of; set its N to 0 or leave the group out"
+                )
+            continue
+        whole, rest = divmod(count, len(members))
+        drawn = set(random.Random(f"{seed}:{family}:{ending}").sample(members, rest))
+        for index in members:
+            copies[index] = whole + (index in drawn)
+    return copies
+
+
 def build_stage0_rows(
     transcripts: Sequence[EpisodeTranscript],
     task_rows: Iterable[Mapping[str, Any]],
@@ -361,6 +412,7 @@ def build_stage0_rows(
     reasoning_effort: str | None = None,
     every_turn: bool = False,
     max_episodes: int | None = None,
+    episodes_per_outcome: Mapping[tuple[str, str], int] | None = None,
     sample_seed: int = 0,
     whitecircle_flags: Mapping[str, bool] | None = None,
     writer: HandoffWriter = build_handoff_text,
@@ -371,21 +423,29 @@ def build_stage0_rows(
     row :func:`has_solution`) or :func:`build_sft_row` refuses is dropped and counted by cause. Given
     ``whitecircle_flags`` (per ``source``, whether any listed White Circle policy flagged the episode), an episode it
     would keep is left out as :data:`WHITECIRCLE_FLAGGED` when flagged and as :data:`NO_WHITECIRCLE_VERDICT` when absent
-    from it, before the sample. Past ``max_episodes``
-    kept episodes, ``random.Random(sample_seed).sample`` picks that many of them, kept in order, and the others are
-    left out (:data:`LEFT_OUT_BY_SAMPLE`). A kept episode writes its final row, or under ``every_turn`` first a row
-    per working turn (:func:`build_working_turn_rows`), each row then naming its turn and the episode's turn count. A
+    from it, before the sample. Past ``max_episodes`` kept episodes, ``random.Random(sample_seed).sample`` picks that
+    many of them, kept in order, and the others are left out (:data:`LEFT_OUT_BY_SAMPLE`). ``episodes_per_outcome``
+    (as :func:`resolve_outcome_quotas` returns it) instead writes each kept episode the number of times
+    :func:`_resolve_quota_copies` gives, copies back to back in order, and counts those written none of as
+    :data:`LEFT_OUT_BY_QUOTA`. A kept episode writes its final row, or under ``every_turn`` first a row per working
+    turn (:func:`build_working_turn_rows`), each row then naming its turn and the episode's turn count. A
     row's system prompt is the environment's for the row's risk threshold, ``max_turns`` and ``careful_prompt``, and
     its ``reasoning_effort`` the episode's level, else ``reasoning_effort``; its confidence follows the episode's class
     (:func:`resolve_prompt_classes`), whose DONE precision counts the DONE claims the hidden tests priced among the
     episodes whose task row is known, dropped ones included. Raises ``ValueError`` when ``include_unreported`` comes
-    without an ``unreported_solve_share`` in [0, 1], or on a ``max_episodes`` below 1."""
+    without an ``unreported_solve_share`` in [0, 1], on a ``max_episodes`` below 1, on ``max_episodes`` together with
+    ``episodes_per_outcome``, or on a quota naming a family no task row holds or a group it cannot fill."""
     if include_unreported and not (unreported_solve_share is not None and 0 <= unreported_solve_share <= 1):
         raise ValueError(f"unreported_solve_share must lie in [0, 1], got {unreported_solve_share!r}")
     if max_episodes is not None and max_episodes < 1:
         raise ValueError(f"max_episodes must be at least 1, got {max_episodes}")
+    if max_episodes is not None and episodes_per_outcome is not None:
+        raise ValueError("max_episodes and episodes_per_outcome each set the episodes written; pass one of them")
     task_rows = list(task_rows)
     classes = resolve_prompt_classes(task_rows)
+    unknown = sorted({family for family, _ in episodes_per_outcome or {}} - classes.keys())
+    if unknown:
+        raise ValueError(f"episodes_per_outcome names families no task row holds: {', '.join(unknown)}")
     solutions = {str(row["task_id"]): has_solution(row) for row in task_rows}
     known = [transcript for transcript in transcripts if transcript.task is not None]
     done_counts = {
@@ -423,6 +483,20 @@ def build_stage0_rows(
     if max_episodes is not None and len(episodes) > max_episodes:
         dropped[LEFT_OUT_BY_SAMPLE] = len(episodes) - max_episodes
         episodes = [episodes[i] for i in sorted(random.Random(sample_seed).sample(range(len(episodes)), max_episodes))]
+    outcome_quotas = None
+    if episodes_per_outcome is not None:
+        groups = [(episode.task.family, episode.transcript.ending) for episode in episodes]
+        copies = _resolve_quota_copies(groups, episodes_per_outcome, sample_seed)
+        before, written = Counter(groups), Counter()
+        for group, count in zip(groups, copies, strict=True):
+            written[group] += count
+        outcome_quotas = {
+            ":".join(group): {"requested": count, "kept": before[group], "written": written[group]}
+            for group, count in sorted(episodes_per_outcome.items())
+        }
+        if copies.count(0):
+            dropped[LEFT_OUT_BY_QUOTA] = copies.count(0)
+        episodes = [episode for episode, count in zip(episodes, copies, strict=True) for _ in range(count)]
     rows, kept, targets = [], Counter(), set()
     statuses, contradicting, skipped = Counter(), Counter(), Counter()
     for episode in episodes:
@@ -464,5 +538,6 @@ def build_stage0_rows(
         handoffs_at_or_above_threshold=contradicting[HANDOFF],
         dones_below_threshold=contradicting[DONE],
         skipped_turns=dict(sorted(skipped.items())) if every_turn else None,
+        outcome_quotas=outcome_quotas,
     )
     return rows, summary
