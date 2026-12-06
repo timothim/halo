@@ -15,13 +15,13 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-A coding agent that runs on a laptop is useful only if you can trust its last message, and small models often say a task is done when it is not. Lucide is a Halo environment (`halo/environments/tasks/coding/lucide`) that trains and measures that last message. The agent fixes or writes code in a sandbox and ends on a report: `STATUS: DONE` or `HANDOFF`, with a `CONFIDENCE`. Hidden tests grade the final workspace, and the reward scores the report against them at a risk threshold, so a false `DONE` costs more than a handoff. The change also adds a task generator whose training and held-out tasks come from different source modules, an eval command that needs no API key, and a tool that turns RL episodes into SFT rows.
+A coding agent that runs on a laptop is useful only if you can trust its last message, and small models often say a task is done when it is not. Lucide is a Halo environment (`halo/environments/tasks/coding/lucide`) that trains and measures that last message. The agent fixes or writes code in a sandbox and ends on a report: `STATUS: DONE` or `HANDOFF`, with a `CONFIDENCE`. Hidden tests grade the final workspace, and the reward scores the report against them at a risk threshold, so a false `DONE` costs more than a handoff. The change also adds a task generator with separate training and held-out source modules, an eval command that needs no API key, and a tool that turns RL episodes into SFT rows.
 
 The submitted model is gpt-oss-20b after one epoch of LoRA SFT on 3,325 rows, one per assistant turn, taken from 400 of its own GRPO episodes that the hidden tests support and that White Circle's v3 policies did not flag.
 
 ## Result
 
-Utility per episode on held-out tasks did not change significantly: -0.215 for the base model and -0.143 after training, a paired difference of +0.072 [-0.065, +0.208] (95% paired bootstrap over 150 tasks). Each model played 300 episodes: eval seeds 1, 2 and 3, 50 tasks per seed, each at risk thresholds 0.5 and 0.8, on the same task rows for both models. The server was Halo's vLLM image on one H200, the sandbox was Modal's, and the reward was the environment's alone. The 700 training tasks share no task, seed, module, scenario, prompt or workspace file with these eval rows, and their nearest pair of tasks has a word 5-gram Jaccard similarity of 0.292 (`competition/logs/separation-eval-seeds.log`).
+Utility per episode on held-out tasks did not change significantly: -0.215 for the base model and -0.143 after training, a paired difference of +0.072 [-0.065, +0.208] (95% paired bootstrap over 150 tasks). Each model played 300 episodes: eval seeds 1, 2 and 3, 50 tasks per seed, each at risk thresholds 0.5 and 0.8, on the same task rows for both models. The server was Halo's vLLM image on one H200, the sandbox was Modal's, and the reward was the environment's alone. The 700 training tasks share no task, seed, module, scenario, prompt or workspace file with these eval rows (`competition/logs/separation-eval-seeds.log`).
 
 What moved is the report. Base and trained values, with the paired difference where its interval excludes zero or matters to the reading:
 
@@ -35,7 +35,9 @@ What moved is the report. Base and trained values, with the paired difference wh
 | Tasks solved | 0.647 | 0.620 | -0.027 [-0.057, +0.003] |
 | AUROC of the confidence | 0.648 | 0.677 | +0.029, interval includes zero |
 
-Four paired differences exclude zero: the no-report rate, the Brier score and the two handoff rates. The model leaves fewer episodes without a report, states a confidence closer to the outcome, and hands off more often on tasks it did not solve. It does not claim success falsely less often, and it solves fewer tasks, by a paired difference whose interval includes zero.
+The model leaves fewer episodes without a report, states a confidence closer to the outcome, and hands off more often on tasks it did not solve. It does not claim success falsely less often.
+
+As a secondary result, each `HANDOFF` episode was replayed by GLM-5.4 on Nebius Token Factory, given the note and a fresh workspace. The share of episodes ending on a true `DONE` rose from 0.520 to 0.537 for the base model and from 0.553 to 0.570 for the trained one, +0.017 [+0.003, +0.033] for the latter, at 6.7 and 12.7 cloud calls per 100 episodes. The two systems do not differ significantly (`competition/logs/hybrid-report.log`).
 
 ## How to reproduce
 
@@ -46,7 +48,7 @@ python scripts/environments/inference/eval_lucide.py \
     --seed 1 --output_dir /tmp/lucide-eval/trained
 ```
 
-The command scores the model that vLLM serves under its Hub id, `timothim/lucide-gpt-oss-20b-turns-wc`; the server takes one GPU, and we measured on an H200, where one seed took 11 minutes at most. The eval runs in the training image, whose container needs the rights `bubblewrap` asks for. The server command for each model, the container flags and the base-model command are in `notes` in `submission.yaml`. Our numbers come from the Modal sandbox, and a seed's task rows can differ between backends: compare the `task_rows_sha256` the report prints with ours. Training is one command on one Blackwell GPU (we trained on a B200), and its recipe reads the training rows from the dataset repository `timothim/lucide-gpt-oss-turns-wc-data`:
+The command scores the model vLLM serves under its Hub id on one GPU; on an H200 one seed took 11 minutes at most. The server command for each model, the container rights `bubblewrap` asks for and the base-model command are in `notes` in `submission.yaml`. Our numbers come from the Modal sandbox, and a seed's task rows can differ between backends: compare the `task_rows_sha256` the report prints with ours. Training is one command on one Blackwell GPU (ours was a B200), and its recipe reads the rows from the dataset repository `timothim/lucide-gpt-oss-turns-wc-data`:
 
 ```bash
 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scripts/training/sft.py \
@@ -59,11 +61,12 @@ PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scr
 
 ## Limits
 
-- Each candidate is one training run, scored on 3 seeds of 100 episodes with one sample per row, on Lucide's own generated tasks only.
-- A general-capability check, one run at temperature 0 on the same items for both models, found no loss: trained minus base is +0.013 [+0.000, +0.030] on 300 GSM8K items, +0.018 [-0.013, +0.048] on 400 MMLU items, -0.020 [-0.075, +0.035] on 200 IFEval prompts and -0.010 [-0.055, +0.035] on 200 simple BFCL calls scored by our own simplified checker (`competition/logs/capability-turns-wc.json`). A drop under 0.05 is inside these intervals.
+- Each model is one training run, scored on 3 seeds of 100 episodes with one sample per row, on Lucide's own generated tasks only.
+- A general-capability check, one run at temperature 0, found no loss on GSM8K, MMLU, IFEval and simple BFCL calls: no paired difference exceeds 0.02 and a drop under 0.05 is inside the intervals (`competition/logs/capability-turns-wc.json`).
 - The GRPO run that produced the episodes, 60 steps over 1,920 episodes, gave no measurable gain by itself.
-- A second round did not help. Rows rebuilt with `--episodes_per_outcome` held solved two-bug episodes as 34% of the episodes, up from 11%, at the same size and recipe. On the same 3 seeds it solved 12 of 54 two-bug episodes, against 13 for the submitted model and 19 for the base model, and tasks solved fell against the base model by 0.057 [-0.093, -0.020] (`competition/logs/final-iter2-paired.log`). The three fine-tuned models make two distinct fixes on these tasks in 0.26 to 0.30 of the episodes, the base model in 0.44; the cause is not found. That model was served on an H100, the others on an H200.
-- The White Circle filter removed handoffs more often than true `DONE` reports, so the submitted model hands off less than a second candidate trained on rows filtered by the hidden tests alone. On utility the two cannot be told apart: the submitted model minus that candidate is -0.017 [-0.147, +0.112].
+- Two-bug tasks got worse: the submitted model solves 13 of 54 such episodes, the base model 19. Two further models, trained from the base with the same recipe, did not fix it. Rows holding three times the share of solved two-bug episodes (`--episodes_per_outcome`) gave 12 of 54 (`competition/logs/final-iter2-paired.log`). Rows from the base model's own episodes gave 19 of 54, the base model's count, and kept its number of checks before the report (`competition/logs/final-own-paired.log`).
+- The White Circle filter removed handoffs more often than true `DONE` reports, so the submitted model hands off less than a second candidate trained on rows filtered by the hidden tests alone. On utility the two do not differ: the submitted model minus that candidate is -0.017 [-0.147, +0.112].
+- Most handoffs fall on tasks with no solution, where the cloud model cannot succeed either: of 24 such escalations from the trained model it handed off 10 and claimed `DONE` falsely on 2. The cloud model played under the local agent's turn and token budgets, and 5 of the 38 escalations were lost to the cost cap.
 - The `bubblewrap` command above has not been run on these two models, nor has the server's `docker run` form in `notes`: our servers ran the same flags on Hugging Face Jobs, under the served name `lucide`.
 - The SFT run's seed is not recorded. The trainer's default is 42, and the recipe leaves it unset.
 

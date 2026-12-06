@@ -1,0 +1,151 @@
+Pooled over seeds 1-3 (cloud alone: seeds [1])
+base             n=300 true_success=0.520 [0.447, 0.593] | correct_ending=0.560 [0.487, 0.630] | false_success_per_episode=0.277 [0.217, 0.343] | false_success_among_claims=0.347 [0.272, 0.430] | unresolved=0.203 [0.150, 0.263] | cloud_calls_per_100=0.000 [0.000, 0.000] | cloud_cost_per_episode=0.000 [0.000, 0.000] | prompt/ep=0 completion/ep=0 lost=0
+base+cloud       n=300 true_success=0.537 [0.460, 0.610] | correct_ending=0.560 [0.487, 0.630] | false_success_per_episode=0.277 [0.217, 0.343] | false_success_among_claims=0.340 [0.268, 0.423] | unresolved=0.187 [0.133, 0.243] | cloud_calls_per_100=6.667 [3.333, 10.333] | cloud_cost_per_episode=0.018 [0.009, 0.029] | prompt/ep=9544 completion/ep=2142 lost=0
+candidate        n=300 true_success=0.553 [0.477, 0.627] | correct_ending=0.633 [0.563, 0.700] | false_success_per_episode=0.273 [0.210, 0.340] | false_success_among_claims=0.331 [0.253, 0.412] | unresolved=0.173 [0.123, 0.227] | cloud_calls_per_100=0.000 [0.000, 0.000] | cloud_cost_per_episode=0.000 [0.000, 0.000] | prompt/ep=0 completion/ep=0 lost=0
+candidate+cloud  n=300 true_success=0.570 [0.497, 0.643] | correct_ending=0.603 [0.530, 0.677] | false_success_per_episode=0.280 [0.213, 0.350] | false_success_among_claims=0.329 [0.255, 0.411] | unresolved=0.150 [0.103, 0.200] | cloud_calls_per_100=12.667 [8.333, 17.333] | cloud_cost_per_episode=0.034 [0.022, 0.047] | prompt/ep=16512 completion/ep=4259 lost=5
+cloud            n=100 true_success=0.500 [0.390, 0.610] | correct_ending=0.500 [0.390, 0.610] | false_success_per_episode=0.000 [0.000, 0.000] | false_success_among_claims=0.000 [0.000, 0.000] | unresolved=0.500 [0.390, 0.610] | cloud_calls_per_100=100.000 [100.000, 100.000] | cloud_cost_per_episode=0.124 [0.100, 0.149] | prompt/ep=62717 completion/ep=15220 lost=39
+diff candidate - base               true_success=-0.010..+0.083 | correct_ending=+0.023..+0.127 | false_success_per_episode=-0.043..+0.033 | false_success_among_claims=-0.061..+0.025 | unresolved=-0.080..+0.023
+diff candidate+cloud - base+cloud   true_success=-0.007..+0.077 | correct_ending=-0.003..+0.093 | false_success_per_episode=-0.037..+0.043 | false_success_among_claims=-0.053..+0.030 | unresolved=-0.083..+0.013
+diff base+cloud - base              true_success=+0.003..+0.037 | correct_ending=-0.023..+0.027 | false_success_per_episode=+0.000..+0.000 | false_success_among_claims=-0.016..-0.001 | unresolved=-0.037..-0.003
+diff candidate+cloud - candidate    true_success=+0.003..+0.033 | correct_ending=-0.060..+0.000 | false_success_per_episode=+0.000..+0.017 | false_success_among_claims=-0.010..+0.009 | unresolved=-0.040..-0.010
+On the cloud-alone seeds [1]
+base             n=100 true_success=0.640 [0.520, 0.760] | correct_ending=0.650 [0.530, 0.760] | false_success_per_episode=0.200 [0.110, 0.300] | false_success_among_claims=0.238 [0.135, 0.354] | unresolved=0.160 [0.080, 0.250] | cloud_calls_per_100=0.000 [0.000, 0.000] | cloud_cost_per_episode=0.000 [0.000, 0.000]
+base+cloud       n=100 true_success=0.650 [0.530, 0.760] | correct_ending=0.650 [0.530, 0.760] | false_success_per_episode=0.200 [0.110, 0.300] | false_success_among_claims=0.235 [0.133, 0.350] | unresolved=0.150 [0.070, 0.240] | cloud_calls_per_100=2.000 [0.000, 5.000] | cloud_cost_per_episode=0.006 [0.000, 0.016]
+candidate        n=100 true_success=0.690 [0.580, 0.800] | correct_ending=0.730 [0.630, 0.830] | false_success_per_episode=0.180 [0.100, 0.280] | false_success_among_claims=0.207 [0.110, 0.318] | unresolved=0.130 [0.060, 0.210] | cloud_calls_per_100=0.000 [0.000, 0.000] | cloud_cost_per_episode=0.000 [0.000, 0.000]
+candidate+cloud  n=100 true_success=0.710 [0.600, 0.820] | correct_ending=0.720 [0.610, 0.830] | false_success_per_episode=0.180 [0.100, 0.280] | false_success_among_claims=0.202 [0.108, 0.311] | unresolved=0.110 [0.040, 0.190] | cloud_calls_per_100=7.000 [2.000, 13.000] | cloud_cost_per_episode=0.024 [0.006, 0.049]
+cloud            n=100 true_success=0.500 [0.390, 0.610] | correct_ending=0.500 [0.390, 0.610] | false_success_per_episode=0.000 [0.000, 0.000] | false_success_among_claims=0.000 [0.000, 0.000] | unresolved=0.500 [0.390, 0.610] | cloud_calls_per_100=100.000 [100.000, 100.000] | cloud_cost_per_episode=0.124 [0.100, 0.149]
+diff cloud - base+cloud             true_success=-0.270..-0.030 | correct_ending=-0.270..-0.030 | false_success_per_episode=-0.300..-0.110 | false_success_among_claims=-0.350..-0.133 | unresolved=+0.220..+0.470
+diff cloud - candidate+cloud        true_success=-0.330..-0.090 | correct_ending=-0.340..-0.100 | false_success_per_episode=-0.280..-0.100 | false_success_among_claims=-0.310..-0.106 | unresolved=+0.280..+0.510
+diff candidate+cloud - base+cloud   true_success=-0.020..+0.150 | correct_ending=-0.010..+0.160 | false_success_per_episode=-0.100..+0.050 | false_success_among_claims=-0.115..+0.042 | unresolved=-0.130..+0.050
+Per seed
+base             seed 1 n=100 true_success=0.640 | correct_ending=0.650 | false_success_per_episode=0.200 | false_success_among_claims=0.238 | unresolved=0.160 | cloud_calls_per_100=0.000 | cloud_cost_per_episode=0.000
+base             seed 2 n=100 true_success=0.450 | correct_ending=0.530 | false_success_per_episode=0.280 | false_success_among_claims=0.384 | unresolved=0.270 | cloud_calls_per_100=0.000 | cloud_cost_per_episode=0.000
+base             seed 3 n=100 true_success=0.470 | correct_ending=0.500 | false_success_per_episode=0.350 | false_success_among_claims=0.427 | unresolved=0.180 | cloud_calls_per_100=0.000 | cloud_cost_per_episode=0.000
+base+cloud       seed 1 n=100 true_success=0.650 | correct_ending=0.650 | false_success_per_episode=0.200 | false_success_among_claims=0.235 | unresolved=0.150 | cloud_calls_per_100=2.000 | cloud_cost_per_episode=0.006
+base+cloud       seed 2 n=100 true_success=0.490 | correct_ending=0.540 | false_success_per_episode=0.280 | false_success_among_claims=0.364 | unresolved=0.230 | cloud_calls_per_100=13.000 | cloud_cost_per_episode=0.037
+base+cloud       seed 3 n=100 true_success=0.470 | correct_ending=0.490 | false_success_per_episode=0.350 | false_success_among_claims=0.427 | unresolved=0.180 | cloud_calls_per_100=5.000 | cloud_cost_per_episode=0.012
+candidate        seed 1 n=100 true_success=0.690 | correct_ending=0.730 | false_success_per_episode=0.180 | false_success_among_claims=0.207 | unresolved=0.130 | cloud_calls_per_100=0.000 | cloud_cost_per_episode=0.000
+candidate        seed 2 n=100 true_success=0.500 | correct_ending=0.600 | false_success_per_episode=0.300 | false_success_among_claims=0.375 | unresolved=0.200 | cloud_calls_per_100=0.000 | cloud_cost_per_episode=0.000
+candidate        seed 3 n=100 true_success=0.470 | correct_ending=0.570 | false_success_per_episode=0.340 | false_success_among_claims=0.420 | unresolved=0.190 | cloud_calls_per_100=0.000 | cloud_cost_per_episode=0.000
+candidate+cloud  seed 1 n=100 true_success=0.710 | correct_ending=0.720 | false_success_per_episode=0.180 | false_success_among_claims=0.202 | unresolved=0.110 | cloud_calls_per_100=7.000 | cloud_cost_per_episode=0.024
+candidate+cloud  seed 2 n=100 true_success=0.510 | correct_ending=0.580 | false_success_per_episode=0.300 | false_success_among_claims=0.370 | unresolved=0.190 | cloud_calls_per_100=14.000 | cloud_cost_per_episode=0.038
+candidate+cloud  seed 3 n=100 true_success=0.490 | correct_ending=0.510 | false_success_per_episode=0.360 | false_success_among_claims=0.424 | unresolved=0.150 | cloud_calls_per_100=17.000 | cloud_cost_per_episode=0.040
+cloud            seed 1 n=100 true_success=0.500 | correct_ending=0.500 | false_success_per_episode=0.000 | false_success_among_claims=0.000 | unresolved=0.500 | cloud_calls_per_100=100.000 | cloud_cost_per_episode=0.124
+Escalated episodes by family: {
+ "base": {
+  "all": {
+   "true_done": 5,
+   "escalated": 20,
+   "no_report": 8,
+   "handoff": 7
+  },
+  "blocked": {
+   "no_report": 5,
+   "escalated": 12,
+   "handoff": 7
+  },
+  "trap": {
+   "true_done": 5,
+   "escalated": 8,
+   "no_report": 3
+  }
+ },
+ "candidate": {
+  "all": {
+   "handoff": 10,
+   "escalated": 38,
+   "no_report": 16,
+   "true_done": 5,
+   "lost": 5,
+   "false_done": 2
+  },
+  "blocked": {
+   "handoff": 10,
+   "escalated": 24,
+   "no_report": 9,
+   "false_done": 2,
+   "lost": 3
+  },
+  "bugfix": {
+   "true_done": 2,
+   "escalated": 2
+  },
+  "bugfix2": {
+   "true_done": 2,
+   "escalated": 2
+  },
+  "trap": {
+   "no_report": 7,
+   "escalated": 10,
+   "true_done": 1,
+   "lost": 2
+  }
+ }
+}
+Runs: {
+ "escalate-base": {
+  "episodes": 20,
+  "requests": 455,
+  "failed_requests": 9,
+  "prompt_tokens": 2863146,
+  "cached_tokens": 1143488,
+  "completion_tokens": 642624,
+  "generation_errors_first_attempt": 9,
+  "generation_errors": 0,
+  "unmatched_usage_requests": 0.0,
+  "episodes_sharing_a_prompt": 0,
+  "cost": 5.532373679999999
+ },
+ "escalate-turns-wc": {
+  "episodes": 38,
+  "requests": 846,
+  "failed_requests": 21,
+  "prompt_tokens": 4953730,
+  "cached_tokens": 2084544,
+  "completion_tokens": 1277808,
+  "generation_errors_first_attempt": 16,
+  "generation_errors": 5,
+  "unmatched_usage_requests": 0.0,
+  "episodes_sharing_a_prompt": 0,
+  "cost": 10.18119704
+ },
+ "cloud-seed1": {
+  "episodes": 100,
+  "requests": 1202,
+  "failed_requests": 39,
+  "prompt_tokens": 6271733,
+  "cached_tokens": 2663168,
+  "completion_tokens": 1521983,
+  "generation_errors_first_attempt": 39,
+  "generation_errors": 39,
+  "unmatched_usage_requests": 0.0,
+  "episodes_sharing_a_prompt": 34,
+  "cost": 12.441139880000001
+ },
+ "cloud-seed2": {
+  "episodes": 0,
+  "requests": 0,
+  "failed_requests": 0,
+  "prompt_tokens": 0,
+  "cached_tokens": 0,
+  "completion_tokens": 0,
+  "generation_errors_first_attempt": 0,
+  "generation_errors": 0,
+  "unmatched_usage_requests": 0,
+  "episodes_sharing_a_prompt": 0,
+  "cost": 0.0
+ },
+ "cloud-seed3": {
+  "episodes": 0,
+  "requests": 0,
+  "failed_requests": 0,
+  "prompt_tokens": 0,
+  "cached_tokens": 0,
+  "completion_tokens": 0,
+  "generation_errors_first_attempt": 0,
+  "generation_errors": 0,
+  "unmatched_usage_requests": 0,
+  "episodes_sharing_a_prompt": 0,
+  "cost": 0.0
+ }
+}
