@@ -1,0 +1,100 @@
+  "intermediate_size": 2880,
+  "layer_types": [
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 131072,
+  "model_type": "gpt_oss",
+  "num_attention_heads": 64,
+  "num_experts_per_tok": 4,
+  "num_hidden_layers": 24,
+  "num_key_value_heads": 8,
+  "num_local_experts": 32,
+  "output_router_logits": false,
+  "pad_token_id": 199999,
+  "rms_norm_eps": 1e-05,
+  "rope_parameters": {
+    "beta_fast": 32.0,
+    "beta_slow": 1.0,
+    "factor": 32.0,
+    "original_max_position_embeddings": 4096,
+    "rope_theta": 150000,
+    "rope_type": "yarn",
+    "truncate": false
+  },
+  "router_aux_loss_coef": 0.9,
+  "sliding_window": 128,
+  "swiglu_alpha": 1.702,
+  "swiglu_limit": 7.0,
+  "tie_word_embeddings": false,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "vocab_size": 201088
+}
+
+12/06/2026 00:35:16 - INFO - halo.checkpoint.parallel.adapters - Saved PEFT + EP expert adapters to /vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/resume_adapter (192 attention + 144 expert tensors)
+12/06/2026 00:35:16 - INFO - halo.checkpoint.parallel.completeness - Saved the resume adapter of merged checkpoint /vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416
+12/06/2026 00:35:16 - INFO - halo.checkpoint.parallel.sidecars - ✓ Persisted LR scheduler to /vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416
+[INFO|trainer.py:2003] 2026-12-06 00:35:16,876 >> 
+
+Training completed. Do not forget to share your model on huggingface.co/models =)
+
+
+
+                                                 
+{'train_runtime': '787.5', 'train_samples_per_second': '4.222', 'train_steps_per_second': '0.528', 'train_loss': '0.9967', 'parallelism/dp_size': 1, 'parallelism/ep_size': 1, 'parallelism/num_ep_groups': 1, 'parallelism/grouped_gemm_only': '1', 'num_unmasked_output_tokens_seen': 1142983, 'epoch': '1'}
+
+100%|██████████| 416/416 [13:07<00:00,  1.46s/it]
+100%|██████████| 416/416 [13:07<00:00,  1.89s/it]
+12/06/2026 00:35:16 - INFO - halo.trainers.distributed_trainer - ✓ Released 24 DeepEP layers, freed 0 buffers
+12/06/2026 00:35:16 - INFO - halo.entrypoints.script - SFT training completed successfully!
+[sft] /vol/halo/checkpoints/turnswc-gptoss20b holds:
+/vol/halo/checkpoints/turnswc-gptoss20b
+/vol/halo/checkpoints/turnswc-gptoss20b/README.md
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/README.md
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/chat_template.jinja
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/config.json
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/generation_config.json
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00001-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00002-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00003-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00004-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00005-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00006-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00007-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00008-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model-00009-of-00009.safetensors
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/model.safetensors.index.json
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/resume_adapter
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/resume_adapter.json
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/scheduler.pt
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/tokenizer.json
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/tokenizer_config.json
+/vol/halo/checkpoints/turnswc-gptoss20b/checkpoint-416/trainer_state.json
+/vol/halo/checkpoints/turnswc-gptoss20b/log
+/vol/halo/checkpoints/turnswc-gptoss20b/log/run.log
+[gpu-job] exit 0 after 874 s
+Runner terminated.

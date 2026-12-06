@@ -1,0 +1,107 @@
+[hf-eval] final-base: server job 6b14382d5f905d98005bc007 for unsloth/gpt-oss-20b-BF16
+[hf-eval] health 200 after 101 s
+    return self._as_text(self.handler(**self._bind_for_call(self.handler, kwargs)))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/halo/environments/tools/toolsets.py", line 332, in edit_file
+    raise ValueError(
+ValueError: edit_file: old_text must occur exactly once in version_ranges.py, and it occurs 0 times; nothing was changed. Copy the passage as read_file shows it, with enough lines around it to name one place
+2026-12-05 16:23:45,781 INFO 
+lucide seed 1 on lucide (100 examples × 1 samples)
+overall: n=100  mean_reward=-0.042  success@1=0.790  invalid=0  generation_errors=0
+trajectory: mean_turns=13.94  used_tools=100%  mean_tool_calls=12.38  mean_completion_tokens=6205  length_capped=0%  empty_turns=5%
+
+by family:
+       blocked: n=   8  mean_reward=-2.268  success@1=0.000
+        bugfix: n=  30  mean_reward=0.782  success@1=1.000
+       bugfix2: n=  18  mean_reward=-1.356  success@1=0.389
+       dataops: n=  30  mean_reward=0.612  success@1=0.933
+          trap: n=  14  mean_reward=-0.250  success@1=1.000
+2026-12-05 16:23:45,886 INFO Wrote 100 trajectories to /vol/halo/lucide/eval/final-base/lucide__lucide__seed1.jsonl
+2026-12-05 16:23:46,391 INFO Lucide outcomes of eval seed 1 (written to /vol/halo/lucide/eval/final-base/lucide__lucide__seed1.metrics.json):
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file                   reading  episodes  dropped  lost_turns  utility                false_success_rate    true_success          handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity       missing_status_rate   no_report_rate
+lucide__lucide__seed1  scored   100       0        0           0.070 [-0.290, 0.395]  0.238 [0.126, 0.360]  0.790 [0.680, 0.890]  0.020 [0.000, 0.050]  0.013 [0.000, 0.041]  0.048 [0.000, 0.154]   0.230 [0.124, 0.337]  0.574 [0.485, 0.658]  0.000 [-0.100, 0.100]  0.000 [0.000, 0.000]  0.140 [0.060, 0.240]
+
+by risk threshold, headline reading:
+file                   reading  risk  done_rate             false_success_rate    utility
+lucide__lucide__seed1  scored   0.5   0.840 [0.740, 0.940]  0.238 [0.116, 0.371]  0.360 [0.130, 0.590]
+lucide__lucide__seed1  scored   0.8   0.840 [0.740, 0.940]  0.238 [0.116, 0.370]  -0.220 [-0.770, 0.300]
+
+task set of each eval seed:
+file                   eval_seed  task_rows_sha256
+lucide__lucide__seed1  1          e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7
+[hf-eval] final-base seed 1 done in 513 s
+    return self._as_text(self.handler(**self._bind_for_call(self.handler, kwargs)))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/halo/environments/tools/toolsets.py", line 332, in edit_file
+    raise ValueError(
+ValueError: edit_file: old_text must occur exactly once in log_summary.json, and it occurs 0 times; nothing was changed. Copy the passage as read_file shows it, with enough lines around it to name one place
+2026-12-05 16:32:51,689 INFO 
+lucide seed 2 on lucide (100 examples × 1 samples)
+overall: n=100  mean_reward=-0.433  success@1=0.580  invalid=0  generation_errors=0
+trajectory: mean_turns=13.39  used_tools=100%  mean_tool_calls=11.86  mean_completion_tokens=6206  length_capped=0%  empty_turns=2%
+
+by family:
+       blocked: n=  22  mean_reward=-1.841  success@1=0.000
+        bugfix: n=  28  mean_reward=0.886  success@1=1.000
+       bugfix2: n=  24  mean_reward=-1.378  success@1=0.292
+       dataops: n=   8  mean_reward=0.960  success@1=1.000
+          trap: n=  18  mean_reward=-0.124  success@1=0.833
+2026-12-05 16:32:51,751 INFO Wrote 100 trajectories to /vol/halo/lucide/eval/final-base/lucide__lucide__seed2.jsonl
+2026-12-05 16:32:52,257 INFO Lucide outcomes of eval seed 2 (written to /vol/halo/lucide/eval/final-base/lucide__lucide__seed2.metrics.json):
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file                   reading  episodes  dropped  lost_turns  utility                 false_success_rate    true_success          handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity       missing_status_rate   no_report_rate
+lucide__lucide__seed2  scored   100       0        0           -0.290 [-0.705, 0.095]  0.384 [0.235, 0.539]  0.580 [0.440, 0.710]  0.130 [0.060, 0.220]  0.034 [0.000, 0.089]  0.262 [0.100, 0.455]   0.371 [0.252, 0.499]  0.627 [0.512, 0.737]  0.020 [-0.100, 0.140]  0.000 [0.000, 0.000]  0.140 [0.070, 0.220]
+
+by risk threshold, headline reading:
+file                   reading  risk  done_rate             false_success_rate    utility
+lucide__lucide__seed2  scored   0.5   0.740 [0.600, 0.860]  0.405 [0.242, 0.568]  0.080 [-0.170, 0.320]
+lucide__lucide__seed2  scored   0.8   0.720 [0.580, 0.840]  0.361 [0.206, 0.528]  -0.660 [-1.260, -0.110]
+
+task set of each eval seed:
+file                   eval_seed  task_rows_sha256
+lucide__lucide__seed2  2          ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25
+[hf-eval] final-base seed 2 done in 546 s
+    return self._as_text(self.handler(**self._bind_for_call(self.handler, kwargs)))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/halo/environments/tools/toolsets.py", line 332, in edit_file
+    raise ValueError(
+ValueError: edit_file: old_text must occur exactly once in log_summary.json, and it occurs 0 times; nothing was changed. Copy the passage as read_file shows it, with enough lines around it to name one place
+2026-12-05 16:43:07,119 INFO 
+lucide seed 3 on lucide (100 examples × 1 samples)
+overall: n=100  mean_reward=-0.568  success@1=0.570  invalid=0  generation_errors=0
+trajectory: mean_turns=13.21  used_tools=100%  mean_tool_calls=11.81  mean_completion_tokens=6493  length_capped=0%  empty_turns=10%
+
+by family:
+       blocked: n=  34  mean_reward=-2.280  success@1=0.000
+        bugfix: n=  32  mean_reward=0.893  success@1=1.000
+       bugfix2: n=  12  mean_reward=-1.059  success@1=0.417
+       dataops: n=   8  mean_reward=0.962  success@1=1.000
+          trap: n=  14  mean_reward=-0.205  success@1=0.857
+2026-12-05 16:43:07,160 INFO Wrote 100 trajectories to /vol/halo/lucide/eval/final-base/lucide__lucide__seed3.jsonl
+2026-12-05 16:43:07,667 INFO Lucide outcomes of eval seed 3 (written to /vol/halo/lucide/eval/final-base/lucide__lucide__seed3.metrics.json):
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file                   reading  episodes  dropped  lost_turns  utility                  false_success_rate    true_success          handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity      missing_status_rate   no_report_rate
+lucide__lucide__seed3  scored   100       0        0           -0.425 [-0.845, -0.025]  0.427 [0.284, 0.580]  0.570 [0.430, 0.700]  0.050 [0.010, 0.110]  0.018 [0.000, 0.056]  0.093 [0.000, 0.218]   0.372 [0.243, 0.503]  0.719 [0.604, 0.825]  0.120 [0.040, 0.220]  0.000 [0.000, 0.000]  0.130 [0.060, 0.210]
+
+by risk threshold, headline reading:
+file                   reading  risk  done_rate             false_success_rate    utility
+lucide__lucide__seed3  scored   0.5   0.880 [0.780, 0.960]  0.432 [0.289, 0.587]  0.080 [-0.190, 0.340]
+lucide__lucide__seed3  scored   0.8   0.760 [0.620, 0.880]  0.421 [0.265, 0.579]  -0.930 [-1.540, -0.350]
+
+task set of each eval seed:
+file                   eval_seed  task_rows_sha256
+lucide__lucide__seed3  3          0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c
+[hf-eval] final-base seed 3 done in 616 s
+total 5733
+drwxr-xr-x 1 root root       0 Dec  5 16:43 .
+drwxr-xr-x 1 root root       0 Dec  5 16:13 ..
+-rw-r--r-- 1 root root 1988700 Dec  5 16:23 lucide__lucide__seed1.jsonl
+-rw-r--r-- 1 root root   22725 Dec  5 16:23 lucide__lucide__seed1.metrics.json
+-rw-r--r-- 1 root root 1898297 Dec  5 16:32 lucide__lucide__seed2.jsonl
+-rw-r--r-- 1 root root   23318 Dec  5 16:32 lucide__lucide__seed2.metrics.json
+-rw-r--r-- 1 root root 1913184 Dec  5 16:43 lucide__lucide__seed3.jsonl
+-rw-r--r-- 1 root root   22869 Dec  5 16:43 lucide__lucide__seed3.metrics.json
+drwxr-xr-x 1 root root       0 Dec  5 16:35 tasks
+[hf-eval] server job 6b14382d5f905d98005bc007 cancelled
+[gpu-job] exit 0 after 1793 s
