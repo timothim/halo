@@ -1,0 +1,175 @@
+{
+ "seed": 20261206,
+ "sampling": {
+  "temperature": 0.0,
+  "top_p": 1.0,
+  "top_k": -1,
+  "min_p": 0.0,
+  "repetition_penalty": 1.0,
+  "seed": 20261206,
+  "max_tokens": 8192,
+  "thinking_token_budget": 4096,
+  "reasoning_effort": "medium",
+  "stop_token_ids": [
+   200012
+  ]
+ },
+ "revisions": {
+  "openai/gsm8k": "740312add88f781978c0658806c59bc2815b9866",
+  "cais/mmlu": "c30699e8356da336a370243923dbaf21066bb9fe",
+  "google/IFEval": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+  "gorilla-llm/Berkeley-Function-Calling-Leaderboard": "61fc0608cfd831fcfbbaa676ebdfef0ed963eeda"
+ },
+ "ifeval_checker": "e6890f85757dd84e27ca6df2dd30651dafad28e0",
+ "table": {
+  "gsm8k": {
+   "items": 300,
+   "base": 0.9533,
+   "trained": 0.9667,
+   "diff": 0.0133,
+   "ci95": [
+    0.0,
+    0.03
+   ],
+   "discordant": {
+    "base_only": 1,
+    "trained_only": 5
+   },
+   "diagnostics": {
+    "base": {
+     "statuses": {
+      "parsed": 300
+     },
+     "finish_reasons": {
+      "stop": 300
+     },
+     "mean_completion_tokens": 272.5
+    },
+    "trained": {
+     "statuses": {
+      "parsed": 300
+     },
+     "finish_reasons": {
+      "stop": 300
+     },
+     "mean_completion_tokens": 319.4
+    }
+   }
+  },
+  "mmlu": {
+   "items": 400,
+   "base": 0.8175,
+   "trained": 0.835,
+   "diff": 0.0175,
+   "ci95": [
+    -0.0125,
+    0.0475
+   ],
+   "discordant": {
+    "base_only": 16,
+    "trained_only": 23
+   },
+   "diagnostics": {
+    "base": {
+     "statuses": {
+      "parsed": 385,
+      "unparsed": 15
+     },
+     "finish_reasons": {
+      "stop": 400
+     },
+     "mean_completion_tokens": 480.4
+    },
+    "trained": {
+     "statuses": {
+      "parsed": 398,
+      "unparsed": 2
+     },
+     "finish_reasons": {
+      "stop": 400
+     },
+     "mean_completion_tokens": 514.2
+    }
+   }
+  },
+  "ifeval": {
+   "items": 200,
+   "base": 0.815,
+   "trained": 0.795,
+   "diff": -0.02,
+   "ci95": [
+    -0.075,
+    0.035
+   ],
+   "discordant": {
+    "base_only": 17,
+    "trained_only": 13
+   },
+   "diagnostics": {
+    "base": {
+     "statuses": {
+      "parsed": 199,
+      "empty": 1
+     },
+     "finish_reasons": {
+      "stop": 196,
+      "length": 4
+     },
+     "mean_completion_tokens": 1761.1
+    },
+    "trained": {
+     "statuses": {
+      "parsed": 200
+     },
+     "finish_reasons": {
+      "stop": 196,
+      "length": 4
+     },
+     "mean_completion_tokens": 1545.3
+    }
+   }
+  },
+  "bfcl": {
+   "items": 200,
+   "base": 0.84,
+   "trained": 0.83,
+   "diff": -0.01,
+   "ci95": [
+    -0.055,
+    0.035
+   ],
+   "discordant": {
+    "base_only": 11,
+    "trained_only": 9
+   },
+   "diagnostics": {
+    "base": {
+     "statuses": {
+      "parsed": 168,
+      "no_tool_call_with_call_text": 2,
+      "wrong_value": 23,
+      "no_tool_call": 7
+     },
+     "finish_reasons": {
+      "tool_calls": 191,
+      "stop": 9
+     },
+     "mean_completion_tokens": 146.9
+    },
+    "trained": {
+     "statuses": {
+      "parsed": 166,
+      "no_tool_call_with_call_text": 8,
+      "wrong_value": 19,
+      "no_tool_call": 7
+     },
+     "finish_reasons": {
+      "tool_calls": 185,
+      "stop": 15
+     },
+     "mean_completion_tokens": 106.3
+    }
+   }
+  }
+ }
+}

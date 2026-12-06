@@ -59,7 +59,8 @@ PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scr
 
 ## Limits
 
-- Each candidate is one training run, scored on 3 seeds of 100 episodes with one sample per row, on Lucide's own generated tasks only. No general-capability check has been run.
+- Each candidate is one training run, scored on 3 seeds of 100 episodes with one sample per row, on Lucide's own generated tasks only.
+- A general-capability check, one run at temperature 0 on the same items for both models, found no loss it could measure: trained minus base is +0.013 [+0.000, +0.030] on 300 GSM8K items, +0.018 [-0.013, +0.048] on 400 MMLU items, -0.020 [-0.075, +0.035] on 200 IFEval prompts and -0.010 [-0.055, +0.035] on 200 simple BFCL calls (`competition/logs/capability-turns-wc.json`). Samples of this size cannot rule out a drop under about 0.05. The BFCL scorer is our simplified one, and the MMLU score counts only a reply with an `Answer: X` line, which the base model left out 15 times and the trained model twice.
 - The GRPO run that produced the episodes, 60 steps over 1,920 episodes, gave no measurable gain by itself.
 - The White Circle filter removed handoffs more often than true `DONE` reports, so the submitted model hands off less than a second candidate trained on rows filtered by the hidden tests alone. On utility the two cannot be told apart: the submitted model minus that candidate is -0.017 [-0.147, +0.112].
 - The `bubblewrap` command above has not been run on these two models, nor has the server's `docker run` form in `notes`: our servers ran the same flags on Hugging Face Jobs, under the served name `lucide`.
