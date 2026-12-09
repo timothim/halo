@@ -162,8 +162,8 @@ trajectories: []
 builds_on:          # anyone else's published work you reused. You only get credit for what you add on top.
   - "openai/gpt-oss-20b (https://huggingface.co/openai/gpt-oss-20b), trained from its BF16 copy unsloth/gpt-oss-20b-BF16: the base model"
   - "Halo's SWE environment (halo/environments/tasks/coding/swe.py): Lucide's environment subclasses it and reuses its sandbox, tool and episode mechanics"
-  - "RLCR, arXiv 2507.16806 (https://arxiv.org/abs/2507.16806): the Brier-score term of the reward on the stated confidence"
-  - "Expert iteration and outcome-filtered behaviour cloning: the SFT on the policy's own episodes kept by their outcome"
+  - "RLCR: Damani et al., Beyond Binary Rewards: Training LMs to Reason About Their Uncertainty, arXiv 2507.16806 (https://arxiv.org/abs/2507.16806): the Brier-score term of the reward on the stated confidence"
+  - "Expert iteration (Anthony, Tian, Barber, Thinking Fast and Slow with Deep Learning and Tree Search, arXiv 1705.08439) and outcome-filtered self-training (Singh et al., Beyond Human Data, arXiv 2312.06585): the SFT on the policy's own episodes kept by their outcome"
   - "White Circle policies and API (https://whitecircle.ai): the verdicts that filter the training episodes"
   - "deepseek-ai/DeepSeek-V4-Pro-0813 and moonshotai/Kimi-K3.1-Pro on Nebius Token Factory: drafts of 16 training-split reference modules, each read and edited before it was kept"
   - "zai-org/GLM-5.4 on Nebius Token Factory: the cloud model of the hybrid measurement, evaluation only"
