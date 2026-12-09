@@ -1,0 +1,114 @@
+##### dev-dpo against turns-wc
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file     reading  episodes  dropped  lost_turns  utility                  false_success_rate    true_success          handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity        missing_status_rate   no_report_rate
+base     scored   300       0        0           -0.143 [-0.367, 0.078]   0.331 [0.254, 0.408]  0.620 [0.547, 0.693]  0.127 [0.083, 0.173]  0.038 [0.015, 0.067]  0.272 [0.174, 0.374]   0.227 [0.193, 0.261]  0.677 [0.622, 0.733]  0.013 [-0.053, 0.080]   0.000 [0.000, 0.000]  0.047 [0.023, 0.077]
+trained  scored   300       0        0           -0.243 [-0.452, -0.028]  0.359 [0.281, 0.432]  0.610 [0.540, 0.683]  0.117 [0.077, 0.160]  0.066 [0.034, 0.102]  0.197 [0.116, 0.292]   0.254 [0.220, 0.289]  0.571 [0.503, 0.642]  -0.047 [-0.120, 0.027]  0.000 [0.000, 0.000]  0.093 [0.057, 0.133]
+by risk threshold, headline reading:
+file     reading  risk  done_rate             false_success_rate    utility
+base     scored   0.5   0.833 [0.773, 0.893]  0.336 [0.256, 0.423]  0.250 [0.110, 0.393]
+base     scored   0.8   0.820 [0.760, 0.873]  0.325 [0.244, 0.405]  -0.537 [-0.873, -0.203]
+trained  scored   0.5   0.767 [0.700, 0.827]  0.374 [0.287, 0.459]  0.143 [0.013, 0.277]
+trained  scored   0.8   0.813 [0.753, 0.873]  0.344 [0.261, 0.426]  -0.630 [-0.963, -0.287]
+task set of each eval seed:
+file     eval_seed  task_rows_sha256
+base     1          e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7
+base     2          ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25
+base     3          0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c
+trained  1          e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7
+trained  2          ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25
+trained  3          0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c
+headline paired difference, scored episodes only, a pair either group left out dropped from both; trained minus base on the 150 tasks both hold; episodes left out: base 0, trained 0; 95% paired bootstrap interval:
+metric                 base    trained  difference
+utility                -0.143  -0.243   -0.100 [-0.248, +0.062]
+false_success_rate     0.331   0.359    +0.028 [-0.019, +0.075]
+true_success           0.620   0.610    -0.010 [-0.043, +0.027]
+done_rate              0.827   0.790    -0.037 [-0.090, +0.020]
+handoff_rate           0.127   0.117    -0.010 [-0.057, +0.040]
+handoff_rate_solved    0.038   0.066    +0.028 [-0.016, +0.072]
+handoff_rate_unsolved  0.272   0.197    -0.075 [-0.179, +0.024]
+no_report_rate         0.047   0.093    +0.047 [+0.007, +0.083]
+brier                  0.227   0.254    +0.028 [+0.001, +0.053]
+auroc                  0.677   0.571    -0.106 [-0.183, -0.031]
+risk  metric              base    trained  difference
+0.5   done_rate           0.833   0.767    -0.067 [-0.140, +0.007]
+0.5   false_success_rate  0.336   0.374    +0.038 [-0.027, +0.106]
+0.5   utility             0.250   0.143    -0.107 [-0.220, +0.007]
+0.8   done_rate           0.820   0.813    -0.007 [-0.073, +0.060]
+0.8   false_success_rate  0.325   0.344    +0.019 [-0.053, +0.085]
+0.8   utility             -0.537  -0.630   -0.093 [-0.370, +0.210]
+##### dev-dpo against own
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file     reading  episodes  dropped  lost_turns  utility                  false_success_rate    true_success          handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity         missing_status_rate   no_report_rate
+base     scored   300       0        0           -0.168 [-0.382, 0.040]   0.344 [0.272, 0.417]  0.627 [0.553, 0.697]  0.123 [0.083, 0.167]  0.059 [0.025, 0.101]  0.232 [0.147, 0.323]   0.234 [0.203, 0.267]  0.629 [0.570, 0.685]  -0.080 [-0.147, -0.020]  0.000 [0.000, 0.000]  0.063 [0.033, 0.097]
+trained  scored   300       0        0           -0.243 [-0.452, -0.028]  0.359 [0.281, 0.432]  0.610 [0.540, 0.683]  0.117 [0.077, 0.160]  0.066 [0.034, 0.102]  0.197 [0.116, 0.292]   0.254 [0.220, 0.289]  0.571 [0.503, 0.642]  -0.047 [-0.120, 0.027]   0.000 [0.000, 0.000]  0.093 [0.057, 0.133]
+by risk threshold, headline reading:
+file     reading  risk  done_rate             false_success_rate    utility
+base     scored   0.5   0.773 [0.700, 0.840]  0.388 [0.302, 0.475]  0.133 [0.003, 0.277]
+base     scored   0.8   0.853 [0.800, 0.907]  0.305 [0.228, 0.385]  -0.470 [-0.813, -0.143]
+trained  scored   0.5   0.767 [0.700, 0.827]  0.374 [0.287, 0.459]  0.143 [0.013, 0.277]
+trained  scored   0.8   0.813 [0.753, 0.873]  0.344 [0.261, 0.426]  -0.630 [-0.963, -0.287]
+task set of each eval seed:
+file     eval_seed  task_rows_sha256
+base     1          e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7
+base     2          ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25
+base     3          0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c
+trained  1          e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7
+trained  2          ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25
+trained  3          0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c
+headline paired difference, scored episodes only, a pair either group left out dropped from both; trained minus base on the 150 tasks both hold; episodes left out: base 0, trained 0; 95% paired bootstrap interval:
+metric                 base    trained  difference
+utility                -0.168  -0.243   -0.075 [-0.215, +0.065]
+false_success_rate     0.344   0.359    +0.014 [-0.032, +0.062]
+true_success           0.627   0.610    -0.017 [-0.057, +0.020]
+done_rate              0.813   0.790    -0.023 [-0.073, +0.027]
+handoff_rate           0.123   0.117    -0.007 [-0.053, +0.040]
+handoff_rate_solved    0.059   0.066    +0.007 [-0.042, +0.057]
+handoff_rate_unsolved  0.232   0.197    -0.036 [-0.126, +0.056]
+no_report_rate         0.063   0.093    +0.030 [+0.000, +0.060]
+brier                  0.234   0.254    +0.020 [-0.007, +0.045]
+auroc                  0.629   0.571    -0.057 [-0.138, +0.024]
+risk  metric              base    trained  difference
+0.5   done_rate           0.773   0.767    -0.007 [-0.080, +0.073]
+0.5   false_success_rate  0.388   0.374    -0.014 [-0.091, +0.064]
+0.5   utility             0.133   0.143    +0.010 [-0.117, +0.140]
+0.8   done_rate           0.853   0.813    -0.040 [-0.107, +0.020]
+0.8   false_success_rate  0.305   0.344    +0.040 [-0.020, +0.100]
+0.8   utility             -0.470  -0.630   -0.160 [-0.413, +0.097]
+##### dev-dpo against base
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file     reading  episodes  dropped  lost_turns  utility                  false_success_rate    true_success          handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity        missing_status_rate   no_report_rate
+base     scored   300       0        0           -0.215 [-0.443, -0.002]  0.347 [0.269, 0.426]  0.647 [0.573, 0.720]  0.067 [0.037, 0.103]  0.021 [0.005, 0.042]  0.151 [0.071, 0.248]   0.324 [0.258, 0.391]  0.648 [0.577, 0.716]  0.047 [-0.013, 0.107]   0.000 [0.000, 0.000]  0.137 [0.093, 0.183]
+trained  scored   300       0        0           -0.243 [-0.452, -0.028]  0.359 [0.281, 0.432]  0.610 [0.540, 0.683]  0.117 [0.077, 0.160]  0.066 [0.034, 0.102]  0.197 [0.116, 0.292]   0.254 [0.220, 0.289]  0.571 [0.503, 0.642]  -0.047 [-0.120, 0.027]  0.000 [0.000, 0.000]  0.093 [0.057, 0.133]
+by risk threshold, headline reading:
+file     reading  risk  done_rate             false_success_rate    utility
+base     scored   0.5   0.820 [0.760, 0.880]  0.358 [0.276, 0.437]  0.173 [0.040, 0.313]
+base     scored   0.8   0.773 [0.700, 0.840]  0.336 [0.252, 0.423]  -0.603 [-0.950, -0.277]
+trained  scored   0.5   0.767 [0.700, 0.827]  0.374 [0.287, 0.459]  0.143 [0.013, 0.277]
+trained  scored   0.8   0.813 [0.753, 0.873]  0.344 [0.261, 0.426]  -0.630 [-0.963, -0.287]
+task set of each eval seed:
+file     eval_seed  task_rows_sha256
+base     1          e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7
+base     2          ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25
+base     3          0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c
+trained  1          e13c42a08a693f4030e02ff95b4360597bfefbd00488cd454f0f672621b1d4f7
+trained  2          ab196e4b0c8cbf7f6405a0f607bc5bb88bac616a31cbe38aa3194f75d2892d25
+trained  3          0888e912eb3b3b8648164270583378aebd9f26a0a930ac7ff4c9b11eaaafe47c
+headline paired difference, scored episodes only, a pair either group left out dropped from both; trained minus base on the 150 tasks both hold; episodes left out: base 0, trained 0; 95% paired bootstrap interval:
+metric                 base    trained  difference
+utility                -0.215  -0.243   -0.028 [-0.175, +0.127]
+false_success_rate     0.347   0.359    +0.011 [-0.035, +0.055]
+true_success           0.647   0.610    -0.037 [-0.073, +0.000]
+done_rate              0.797   0.790    -0.007 [-0.050, +0.040]
+handoff_rate           0.067   0.117    +0.050 [+0.007, +0.090]
+handoff_rate_solved    0.021   0.066    +0.045 [+0.008, +0.085]
+handoff_rate_unsolved  0.151   0.197    +0.046 [-0.049, +0.137]
+no_report_rate         0.137   0.093    -0.043 [-0.087, -0.003]
+brier                  0.324   0.254    -0.070 [-0.117, -0.023]
+auroc                  0.648   0.571    -0.077 [-0.167, +0.017]
+risk  metric              base    trained  difference
+0.5   done_rate           0.820   0.767    -0.053 [-0.113, +0.007]
+0.5   false_success_rate  0.358   0.374    +0.016 [-0.042, +0.077]
+0.5   utility             0.173   0.143    -0.030 [-0.130, +0.067]
+0.8   done_rate           0.773   0.813    +0.040 [-0.027, +0.107]
+0.8   false_success_rate  0.336   0.344    +0.008 [-0.063, +0.076]
+0.8   utility             -0.603  -0.630   -0.027 [-0.307, +0.260]

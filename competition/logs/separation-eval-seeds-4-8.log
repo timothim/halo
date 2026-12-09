@@ -1,0 +1,93 @@
+Separation of the 700 RL training tasks from the task rows of eval seeds 4 to 8
+Bound: --max_similarity 0.5 on the nearest tasks; 2026-12-09T19:41:45Z
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed4.jsonl --max_similarity 0.5
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 72494.14 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 70714.92 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 19341.07 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 18824.58 examples/s]
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 12 modules; tasks per family: blocked 8, bugfix 15, bugfix2 8, dataops 8, trap 11
+model-written train rows: 260 of 700
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed4.jsonl
+nearest tasks: 0.260 (train bugfix-search-300305 / test bugfix-intervals-1004039)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-range_set-1004009)
+nearest workspace files: 0.667 (train trap-csv_lines-300048:tests/test_csv_lines.py / test trap-json_patch-1004025:tests/test_json_patch.py)
+-> /tmp/sep-out
+exit status: 0
+d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed4.jsonl
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed5.jsonl --max_similarity 0.5
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 68177.89 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 66691.19 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 17738.65 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 17284.69 examples/s]
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 10 modules; tasks per family: blocked 8, bugfix 8, bugfix2 8, dataops 12, trap 14
+model-written train rows: 260 of 700
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: 22690740e17abf12bf01c052e6535de7b4bdb60aadcfccccbf46e4c5a170a966  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed5.jsonl
+nearest tasks: 0.235 (train bugfix-search-300375 / test bugfix-semver-1005013)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-range_set-1005008)
+nearest workspace files: 0.667 (train trap-csv_lines-300048:tests/test_csv_lines.py / test trap-markdown_inline-1005019:tests/test_markdown_inline.py)
+-> /tmp/sep-out
+exit status: 0
+22690740e17abf12bf01c052e6535de7b4bdb60aadcfccccbf46e4c5a170a966  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed5.jsonl
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed6.jsonl --max_similarity 0.5
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 81420.21 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 79530.10 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 18953.88 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 18471.41 examples/s]
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 11 modules; tasks per family: blocked 13, bugfix 9, bugfix2 9, dataops 10, trap 9
+model-written train rows: 260 of 700
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: b2adf029ede7e6115c248c50746e225448f75099c0d9b01ac3211554208576cf  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed6.jsonl
+nearest tasks: 0.282 (train trap-stats-300600 / test trap-intervals-1006017)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-semver-1006003)
+nearest workspace files: 0.667 (train trap-csv_lines-300048:tests/test_csv_lines.py / test trap-version_ranges-1006004:tests/test_version_ranges.py)
+-> /tmp/sep-out
+exit status: 0
+b2adf029ede7e6115c248c50746e225448f75099c0d9b01ac3211554208576cf  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed6.jsonl
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed7.jsonl --max_similarity 0.5
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 75450.69 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 73830.38 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 17016.12 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 16565.18 examples/s]
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 12 modules; tasks per family: blocked 5, bugfix 9, bugfix2 10, dataops 10, trap 16
+model-written train rows: 260 of 700
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: 479481bc516ea0d32d0d90992a4bc6805a56a78b5cde2e6332c5bd0a3693e10e  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed7.jsonl
+nearest tasks: 0.288 (train trap-stats-300600 / test trap-intervals-1007006)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-version_ranges-1007004)
+nearest workspace files: 0.667 (train trap-csv_lines-300048:tests/test_csv_lines.py / test trap-version_ranges-1007004:tests/test_version_ranges.py)
+-> /tmp/sep-out
+exit status: 0
+479481bc516ea0d32d0d90992a4bc6805a56a78b5cde2e6332c5bd0a3693e10e  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed7.jsonl
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seed8.jsonl --max_similarity 0.5
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 43590.12 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 42943.63 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 8536.63 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 8423.14 examples/s]
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 100 rows, 50 tasks, 13 modules; tasks per family: blocked 10, bugfix 13, bugfix2 7, dataops 4, trap 16
+model-written train rows: 260 of 700
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: 7873a4f3900df161e426421d153d14df6d7ab9c9a1359e8f2b4633aa901b8d4d  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed8.jsonl
+nearest tasks: 0.288 (train trap-stats-300600 / test trap-wrap-1008044)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-version_ranges-1008001)
+nearest workspace files: 0.667 (train trap-csv_lines-300048:tests/test_csv_lines.py / test trap-version_ranges-1008032:tests/test_version_ranges.py)
+-> /tmp/sep-out
+exit status: 0
+7873a4f3900df161e426421d153d14df6d7ab9c9a1359e8f2b4633aa901b8d4d  /vol/halo/lucide/eval/final5-base/tasks/lucide-eval-seed8.jsonl
+
+## build_lucide_dataset.py --train train-300000.jsonl --test lucide-eval-seeds-4-8.jsonl --max_similarity 0.5
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 52153.13 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 51295.71 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/500 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 500/500 [00:00<00:00, 59603.58 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 500/500 [00:00<00:00, 42994.69 examples/s]
+train: 700 rows, 700 tasks, 36 modules; tasks per family: blocked 149, bugfix 159, bugfix2 136, dataops 119, trap 137
+test: 500 rows, 250 tasks, 14 modules; tasks per family: blocked 44, bugfix 54, bugfix2 42, dataops 44, trap 66
+model-written train rows: 260 of 700
+sha256 train: f2b567ee45cd198ba6d35b872ec030152ee1e37f50e527a56f5b5bbfde7aca46  /vol/halo/lucide/data/train-300000.jsonl
+sha256 test: 63621df880856896ca8f8aaa326875559a82002916128d5fd35d260203ebb2fa  /tmp/lucide-eval-seeds-4-8.jsonl
+nearest tasks: 0.288 (train trap-stats-300600 / test trap-wrap-1008044)
+nearest prompts: 0.583 (train trap-batch_code-300000 / test trap-range_set-1004009)
+nearest workspace files: 0.667 (train trap-csv_lines-300048:tests/test_csv_lines.py / test trap-json_patch-1004025:tests/test_json_patch.py)
+-> /tmp/sep-out
+exit status: 0
+63621df880856896ca8f8aaa326875559a82002916128d5fd35d260203ebb2fa  /tmp/lucide-eval-seeds-4-8.jsonl
+seed 4 task rows identical for both models
