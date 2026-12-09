@@ -28,7 +28,7 @@ Each model played 500 episodes: seeds 4 to 8, 50 held-out tasks per seed at risk
 | Metric | Base | Trained | Paired difference |
 |---|---|---|---|
 | Correct endings | 0.506 | 0.644 | +0.138 [+0.090, +0.188] |
-| Utility per episode | -0.208 | -0.051 | +0.157 [+0.038, +0.276] |
+| Utility per episode (not robust: it leans on seed 5) | -0.208 | -0.051 | +0.157 [+0.038, +0.276] |
 | No-report rate | 0.220 | 0.062 | -0.158 [-0.200, -0.116] |
 | Brier score of the confidence | 0.307 | 0.227 | -0.080 [-0.123, -0.039] |
 | False `DONE` among `DONE` reports | 0.326 | 0.292 | -0.034 [-0.078, +0.008] |
