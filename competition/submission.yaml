@@ -118,6 +118,7 @@ finetune:
     - "modal: unsloth/gpt-oss-20b-BF16 (its own rollouts, served by vLLM on Modal during GRPO run rl-gptoss-d1)"
     - "nebius: deepseek-ai/DeepSeek-V4-Pro-0813"
     - "nebius: moonshotai/Kimi-K3.1-Pro"
+    - "claude code: Claude Fable 5.2 and Claude Opus 5.5 (the reference modules, scenarios and prompts of the task generator that the two models above did not draft)"
   eval_command: "python scripts/environments/inference/eval_lucide.py --training_config examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml --model timothim/lucide-gpt-oss-20b-turns-wc --base_url http://localhost:8000/v1 --sandbox_backend bubblewrap --seed 1 --output_dir /tmp/lucide-eval/trained"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "Generated in process by eval_lucide.py from --seed, on the held-out split (10 reference modules and 4 scenarios that no training task uses). The task rows of seeds 1, 2 and 3 that both models played are under eval/ in https://huggingface.co/datasets/timothim/lucide-gpt-oss-turns-wc-data, and competition/logs/separation-eval-seeds.log checks them against the 700 training tasks"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
@@ -158,7 +159,16 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on:          # anyone else's published work you reused. You only get credit for what you add on top.
+  - "openai/gpt-oss-20b (https://huggingface.co/openai/gpt-oss-20b), trained from its BF16 copy unsloth/gpt-oss-20b-BF16: the base model"
+  - "Halo's SWE environment (halo/environments/tasks/coding/swe.py): Lucide's environment subclasses it and reuses its sandbox, tool and episode mechanics"
+  - "RLCR, arXiv 2507.16806 (https://arxiv.org/abs/2507.16806): the Brier-score term of the reward on the stated confidence"
+  - "Expert iteration and outcome-filtered behaviour cloning: the SFT on the policy's own episodes kept by their outcome"
+  - "White Circle policies and API (https://whitecircle.ai): the verdicts that filter the training episodes"
+  - "deepseek-ai/DeepSeek-V4-Pro-0813 and moonshotai/Kimi-K3.1-Pro on Nebius Token Factory: drafts of 16 training-split reference modules, each read and edited before it was kept"
+  - "zai-org/GLM-5.4 on Nebius Token Factory: the cloud model of the hybrid measurement, evaluation only"
+  - "GSM8K, MMLU, IFEval (google-research instruction_following_eval) and the simple category of the Berkeley Function-Calling Leaderboard: the general-capability check"
+  - "Claude Code (Claude Fable 5.2, Claude Opus 5.5): wrote the code of this submission and the hand-written reference modules, scenarios and prompts of the task generator"
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to

@@ -11,7 +11,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
 - Best-use tracks: modal, nebius, white-circle
 - Team lead: @timothim
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: `lucide-ft-gpt-oss`
 
 ## What changed and why
 
@@ -57,7 +57,7 @@ PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scr
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+The base model `openai/gpt-oss-20b`; the sandbox, tool and episode mechanics of Halo's SWE environment, which Lucide's subclasses; the Brier-score reward term of RLCR ([arXiv 2507.16806](https://arxiv.org/abs/2507.16806)); expert iteration and outcome-filtered behaviour cloning; White Circle's policies and API. DeepSeek-V4-Pro and Kimi-K3.1-Pro on Nebius drafted 16 training-split reference modules; Claude Code (Claude Fable 5.2, Claude Opus 5.5) wrote the code and the other modules, scenarios and prompts. GLM-5.4 on Nebius is the cloud model of the hybrid measurement, and GSM8K, MMLU, IFEval and BFCL serve the general-capability check.
 
 ## Limits
 
