@@ -28,7 +28,7 @@ Each model played 500 episodes: seeds 4 to 8, 50 held-out tasks per seed at risk
 | Metric | Base | Trained | Paired difference |
 |---|---|---|---|
 | Correct endings | 0.506 | 0.644 | +0.138 [+0.090, +0.188] |
-| Utility per episode (not robust: it leans on seed 5) | -0.208 | -0.051 | +0.157 [+0.038, +0.276] |
+| Utility per episode (it leans on seed 5) | -0.208 | -0.051 | +0.157 [+0.038, +0.276] |
 | No-report rate | 0.220 | 0.062 | -0.158 [-0.200, -0.116] |
 | Brier score of the confidence | 0.307 | 0.227 | -0.080 [-0.123, -0.039] |
 | False `DONE` among `DONE` reports | 0.326 | 0.292 | -0.034 [-0.078, +0.008] |
@@ -59,6 +59,7 @@ The command scores the model vLLM serves under its Hub id on one GPU; one seed t
 - The confidence does not separate solved from unsolved episodes better than the base model's (AUROC 0.613 against 0.605).
 - One training run, one sample per row, Lucide's own generated tasks only. A general-capability check found no loss on GSM8K and MMLU; on IFEval and simple BFCL calls its intervals reach -0.075 and -0.055.
 - Four further models, a GRPO run by itself, and a cloud model taking the handoffs are in `limitations` in the manifest: none beat the submitted model on seeds 1 to 3.
+- A text comparison of the 42 reference modules with the Python standard library and 114 PyPI packages found no copied code; it covers that corpus only (`competition/logs/reference-module-provenance.log`).
 - The `bubblewrap` command above and the server's `docker run` form have not been run on these models, and the SFT run's seed is not recorded.
 
 ## Acknowledgment

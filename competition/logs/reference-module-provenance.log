@@ -1,0 +1,294 @@
+REFERENCE-MODULE PROVENANCE CHECK - project Lucide
+==================================================
+Date: 2026-12-09.  Repository: halo-private, branch work, commit 685a17a2 (clean tree).  Read-only text comparison:
+no reference module and no downloaded package code was imported or executed (tokenize / ast.parse only, python -I).
+
+1. WHAT WAS COMPARED
+--------------------
+The 42 sources registered in REFERENCE_MODULES (halo/environments/tasks/coding/lucide/reference_library.py): the 11
+short sources held as string constants in reference_modules.py (SHORT_MODULES) and the _SOURCE string of each of the
+31 files in references/. Only the module source (the text a task is built from) was compared, not the case generators
+around it. Origin is read from the code: origin=None is a hand-written module (written with Claude Code); the 16
+others carry ModuleOrigin(service='api.tokenfactory.nebius.com', model='deepseek-ai/DeepSeek-V4-Pro-0813',
+rewrite_model='moonshotai/Kimi-K3.1-Pro'), which the class docstring defines as: drafted by the first model, and the
+second model's blind rewrite from the docstrings agreed with it on every validation case. candidate_modules.py holds
+no source: it is the validation code for drafted candidates. scenario_tasks.py (data-job scenarios) is not a reference
+module: not compared.
+
+2. METHOD
+---------
+Normalisation (scripts/normalise.py, Python tokenize): comments, blank lines and every bare string statement
+(docstrings) are dropped. Variant K (identifiers kept): one string per remaining physical line, its tokens joined by
+one space. Variant P (placeholders): the token stream with every non-keyword NAME -> ID, NUMBER -> N, STRING and whole
+f-string -> S; keywords, operators and statement ends kept; indentation dropped.
+Per module: (a) 'line run' = longest run of consecutive identical K lines shared with one corpus file; (b) 'sh6' =
+share of the module's 6-line K shingles found anywhere in the corpus, and 'sh12' = share of its 12-token P shingles
+found anywhere in the corpus. Added because sh12 turned out not to discriminate: 'tok run' = longest run of
+consecutive P tokens shared with one corpus file (catches a reformatted or renamed copy), and '1file' = largest share
+of the module's 12-token P shingles found in a single corpus file (a copy concentrates in one file, idioms spread over
+many). Docstrings: every bare string of a module (266 in all, 225 of 15+ words), whitespace-collapsed, looked up for
+exact identity among the corpus's 47,202 docstrings; and, more loosely, any run of 8 consecutive lower-cased words
+shared with a corpus docstring.
+
+3. CORPUS
+---------
+6022 .py files, 1,283,450 normalised lines, 11,566,826 placeholder tokens; every file tokenised (0 failures). CPython
+standard library, python-build-standalone as installed by uv: 3.12.13 (686 files) and 3.13.13 (633 files); these
+builds ship without the test suite. Plus 114 PyPI packages, latest release on 2026-12-09, fetched as files through the
+PyPI JSON API with the sha256 checked (pip download was not used: for an sdist it runs the build backend), a pure-
+Python wheel where one exists, otherwise the sdist (s); only .py files unpacked; nothing installed. Format: name
+version (number of .py files). Manifest with hashes: scratchpad pkgs/_manifest.json.
+algorithms 1.0.1 (401); anytree 2.13.0 (33); asteval 1.0.10 (4); base58 2.1.1 (2); boltons 26.2.0 (30); cachetools
+8.0.5 (7); casbin 1.43.0 (118); chevron 0.14.0 (5); commonmark 0.9.2 (18); crc 8.0.0 (3); crccheck 1.3.1 (5); crcmod
+1.7 s (15); cron-descriptor 2.3.14 (13); croniter 7.0.0 (10); cronsim 2.9 (3); crontab 1.0.5 s (4); deepdiff 9.2.1
+(20); dictdiffer 0.10.0 (8); diff-match-patch 20241021 (6); dijkstar 2.6.0 (6); dpath 2.2.0 (7); durationpy 0.12 (2);
+durations 0.3.3 s (8); editdistance-s 1.0.0 s (3); elo 0.1.1 s (2); expiringdict 1.2.2 (1); funcy 2.1 (16); glicko2
+2.1.0 (4); glom 25.12.0 (32); humanfriendly 10.1 (16); humanize 4.17.0 (7); inflect 7.6.0 (2); inflection 0.6.1 (1);
+intervaltree 3.2.1 (4); intspan 1.6.1 (2); isodate 0.7.2 (11); jellyfish 1.3.0 s (4); jinja2 3.1.6 (25); jsondiff
+2.2.1 (4); jsonpatch 1.48 (2); jsonpath-ng 1.17.0 (24); jsonpointer 3.12 (1); lark 1.3.1 (35); Levenshtein-search
+1.4.6 s (1); limits 5.8.0 (31); luhn 0.2.0 s (2); mako 1.4.3 (33); markdown 3.11.4 (33); markdown-it-py 4.3.0 (66);
+markdown2 2.5.6 (1); markupsafe 3.0.4 s (11); mistune 3.4.0 (39); more-itertools 11.2.1 (3); natsort 8.4.0 (11);
+networkx 3.7 (583); node-semver 0.9.2 (1); num2words 0.5.14 (62); packaging 26.4 (22); parse 1.22.4 (1); parsimonious
+0.11.0 (13); pathfinding 1.0.23 (22); pathspec 1.1.1 (31); pendulum 3.3.0 (122); ply 3.11 (6); portion 2.6.3 (7);
+prettytable 3.19.0 (5); prompt-toolkit 3.0.53 (145); py-expression-eval 0.3.14 (2); pyahocorasick 2.3.1 s (33); pydash
+8.1.0 (15); pygtrie 2.6.2 (1); pylru 1.3.3 (1); pyparsing 3.3.3 (17); pyrate-limiter 4.6.0 (25); pystache 0.6.8 (55);
+python-baseconv 1.2.2 s (2); python-crontab 3.4.0 (3); python-dateutil 4.0.0 (21); python-ranges 1.2.4 (12); python-
+slugify 9.2.1 (6); python-statemachine 3.2.2 (63); python-stdnum 2.2 (338); python-string-utils 1.0.0 (6); pytimeparse
+1.1.10 (5); pytimeparse2 1.7.1 (1); ranking 0.3.2 (1); ratelimit 2.2.1 s (4); rich 15.0.0 (100); roman 5.2 (1);
+schedule 1.2.2 (1); semantic-version 2.10.0 (3); semver 3.2.1 (7); simpleeval 1.0.8 (1); simpy 4.1.2 (11);
+sortedcontainers 2.4.0 (4); strsimpy 0.5.0 s (59); sympy 1.14.0 (1533); tablib 3.10.0 (29); tabulate 0.10.0 (1);
+terminaltables 3.1.10 (8); textdistance 4.6.3 (14); texttable 1.7.5 (1); textwrap3 0.9.2 (1); thefuzz 0.22.1 (4);
+tinycss2 1.5.1 (10); titlecase 2.4.1 s (3); token-bucket 0.4.0 (5); toolz 1.2.0 (33); toposort 1.10 (1); transitions
+0.9.3 (17); unicodecsv 0.14.1 s (5); wcmatch 13.0 (10); wcwidth 0.9.6 (52); word2number 1.1 s (3)
+Note: the casbin wheel ships a node_modules tree with a vendored copy of packaging (node-gyp); it stayed in the corpus
+and shows up in the control below as a true copy.
+
+4. PER-MODULE RESULTS (42 reference modules against the whole corpus)
+--------------------------------------------------------------------
+origin: hand = origin None; model = DeepSeek-V4-Pro-0813 draft checked by Kimi-K3.1-Pro rewrite.  src = lines of the module
+source; norm = lines left after normalisation.  Files named are the corpus file holding the longest run.
+module          originsplit  src norm line run tok run  sh6%  sh12% 1file%  longest token run in
+intervals       hand  eval    18   12        2      33   0.0   76.2   22.8  wcwidth:wcwidth/_constants.py
+roman           hand  train   23   19        1      80   0.0   75.7   45.8  num2words:num2words/lang_SL.py
+semver          hand  eval    22   15        1      25   0.0   66.4   12.8  sympy:sympy/discrete/convolutions.py
+lru             hand  eval    28   19        1      41   0.0   88.5   44.6  prompt-toolkit:prompt_toolkit/cache.py
+wrap            hand  eval    21   14        1      18   0.0   47.7   17.4  sympy:sympy/physics/hep/gamma_matrices.py
+stats           hand  train   17   13        1      27   0.0   74.1   33.0  stdlib:statistics.py
+ledger          hand  train   16   10        1      21   0.0   57.1   24.5  algorithms:algorithms/streaming/one_sparse_~
+ratelimit       hand  eval    23   13        2      38   0.0   80.6   44.1  sympy:sympy/polys/multivariate_resultants.py
+rle             hand  train   28   24        2      35   0.0   70.1   17.7  sympy:sympy/combinatorics/fp_groups.py
+search          hand  train   12   11        3      39   0.0   88.6   40.0  stdlib:bisect.py
+totals          hand  train   13    7        1      22   0.0   50.0   19.2  casbin:.../gyp/MSVSUtil.py
+alnum_check     model train  113   52        1      36   0.0   67.0   27.2  sympy:sympy/series/gruntz.py
+base_ordinals   model train  150   73        3      50   0.0   91.9   36.3  sympy:sympy/utilities/misc.py
+batch_code      model train  185   75        2      28   0.0   51.1   17.2  stdlib:sndhdr.py
+calendar_slots  hand  none   158   74        1      25   0.0   61.4   21.8  stdlib:encodings/punycode.py
+crc_hex         model train   98   41        1      27   0.0   54.6   11.1  networkx:networkx/drawing/layout.py
+cron_fields     hand  train  177   95        2      29   0.0   75.6   18.2  humanfriendly:humanfriendly/terminal/html.py
+csv_lines       hand  train  151   81        1      30   0.0   71.6   18.6  py-expression-eval:py_expression_eval/__ini~
+diff_lines      hand  train  165   98        2      35   0.0   62.9   15.7  sympy:sympy/holonomic/holonomic.py
+duration_text   hand  train  169   90        2      33   0.0   72.4   13.6  intspan:intspan/core.py
+expr_eval       hand  train  183  115        2      38   0.0   67.4   20.0  portion:portion/io.py
+factorial_base  model train  109   50        4      36   0.0   76.4   30.7  intspan:intspan/core.py
+grant_overrides model train  118   44        1      30   0.0   78.7   24.9  stdlib3.13:typing.py
+grid_path       model train  171   94        2      31   0.0   60.2   13.1  algorithms:algorithms/graph/shortest_distan~
+headline_caser  model train  161   68        2      39   0.0   81.3   27.9  stdlib:xml/etree/ElementTree.py
+inventory       hand  train  180   94        1      42   0.0   81.9   28.3  sympy:sympy/core/function.py
+json_patch      hand  eval   181  111        2      47   0.0   74.1   18.5  stdlib:imaplib.py
+league_math     model train  233  115        2      33   0.0   70.9   21.4  sympy:sympy/stats/matrix_distributions.py
+markdown_inline hand  eval   176  108        2      38   0.0   64.5   16.7  stdlib:lib2to3/fixes/fix_tuple_params.py
+pathnorm        model train  166   59        2      28   0.0   70.3   20.6  more-itertools:more_itertools/more.py
+print_queue_sim model train  122   57        2      33   0.0   74.1   22.0  sympy:sympy/polys/polyclasses.py
+range_set       hand  eval   153   87        2      31   0.0   66.9   18.1  sympy:sympy/solvers/ode/systems.py
+score_rank      model train  148   78        3      30   0.0   67.4   16.0  sympy:sympy/physics/mechanics/kane.py
+stay_ledger     model train  156   70        2      38   0.0   69.0   17.0  stdlib:calendar.py
+string_match    model train  151   83        3      36   0.0   64.9   13.7  networkx:networkx/algorithms/cycles.py
+task_graph      hand  train  159   86        1      34   0.0   80.4   23.9  networkx:networkx/algorithms/planarity.py
+template_fill   hand  train  242  163        2      27   0.0   68.1   16.7  sympy:sympy/printing/str.py
+text_cursor     model train  126   55        2      33   0.0   77.3   24.0  sympy:sympy/tensor/tensor.py
+text_table      hand  train  158   87        1      30   0.0   69.9   15.9  sympy:sympy/physics/vector/frame.py
+ttl_cache       hand  eval   176   92        1      33   0.0   79.3   28.5  stdlib:asyncio/selector_events.py
+vending_machine model train  172   71        1      29   0.0   52.5   11.2  boltons:boltons/mathutils.py
+version_ranges  hand  eval   189  103        1      37   0.0   61.0   15.5  sympy:sympy/simplify/epathtools.py
+Totals: 42 modules = 26 hand-written (2838 lines; 11 short + 15 in references/) + 16 model-drafted (2379 lines).
+All 42: line run min 1, median 2, p90 3, max 4; tok run min 18, median 33, p90 41, max 80;
+  sh6 0.0% for every module (no 6-line shingle of any module exists anywhere in the corpus); sh12 min 47.7, median 70.2, p90 81.3, max 91.9.
+Docstrings: 0 of 266 identical to a corpus docstring; 0 shared runs of 8 words.
+
+5. CONTROLS (what a background level looks like)
+------------------------------------------------
+5a. Each reference module against the other 41 reference modules:
+    line run min 1, median 2, p90 3, max 4; tok run min 13, median 27.5, p90 37, max 49; sh6 0.0% everywhere;
+    sh12 min 8.1, median 29.4, p90 40.3, max 61.5.  The 4-line run is base_ordinals <-> factorial_base:
+    a 'raise ValueError(' + two f-string lines + ')' block (boilerplate).
+5b. CPython 3.12.13 stdlib files against the 114 downloaded packages only (stdlib excluded from the corpus):
+    file             norm line run tok run  sh6%  sh12%  longest line run in
+    statistics.py     584        2      78   0.0   63.6  asteval:asteval/astutils.py
+    textwrap.py       200       86     766  77.4   95.3  textwrap3:textwrap3.py
+    graphlib.py       117        3      34   0.0   68.4  boltons:boltons/ioutils.py
+    fnmatch.py        124        3      34   0.0   59.8  casbin:.../gyp/generator/msvs.py
+    bisect.py          58        3      26   0.0   73.0  toolz:toolz/itertoolz.py
+    heapq.py          262        3      32   0.0   55.2  networkx:networkx/convert.py
+    difflib.py        744        2      51   0.0   54.5  algorithms:algorithms/data_structures/red_black_tree.py
+    posixpath.py      379        3      87   0.0   70.1  wcmatch:wcmatch/_wcmatch.py
+    fractions.py      468        4     100   0.0   62.5  jinja2:jinja2/loaders.py
+    string.py         174        3      39   0.0   70.9  asteval:asteval/astutils.py
+    csv.py            295        3      55   0.0   69.1  unicodecsv:unicodecsv/py2.py
+    sched.py           76        1      33   0.0   58.3  algorithms:algorithms/array/__init__.py
+    shlex.py          289        4      37   0.0   57.6  python-dateutil:dateutil/parser/_parser.py
+    glob.py           179        6      31   0.6   71.4  wcmatch:wcmatch/glob.py
+    statistics.py, an independent published module, sits at 2 lines / 78 tokens / sh6 0.0 / sh12 63.6. textwrap.py is the
+    positive control: textwrap3 is its backport, and the method reports 86 lines / 766 tokens / sh6 77.4 / 14 identical docstrings.
+5c. 140 published package files of 60-250 normalised lines (up to 2 per package, seeded sample, no tests) against
+    the corpus minus their own package:
+    line run min 1, median 2, p90 4, max 86; tok run min 0, median 41, p90 104, max 766;
+    sh12 min 0, median 71.95, p90 86.9, max 98.4; 1file 0 / 20.5 / 35.1 / 88.7 (min/median/p90/max).
+    sh6 > 0 in 5 of 140 files; line run >= 6 in 5: textwrap3.py <-> stdlib textwrap.py (86), packaging/_parser.py,
+    utils.py, requirements.py <-> the copy vendored in casbin (15, 15, 13), pytimeparse2.py <-> stdlib dataclasses.py (6).
+Reading: sh12 is about 70% for any ordinary Python file (12 placeholder tokens are shorter than one common idiom such
+as 'if not isinstance(x, T): raise TypeError(...)'), so it cannot separate a copy from independent code; the reference
+modules' sh12 (median 70.2) equals the background (median 72.0). The discriminating statistics are the line run, sh6,
+the token run and 1file: on all four the 42 modules sit at or below independently written published code, and far from
+the known copies.
+
+6. MATCHES INSPECTED BY EYE
+---------------------------
+No match of 6 or more consecutive identifier-kept lines exists for any module (maximum 4). Inspected instead: every
+line run of 3+ lines, every token run of 36+ placeholder tokens, the three highest sh12 values, and, for each module,
+its longest token run inside the libraries that cover the same ground (section 7). Verdict classes: B = boilerplate, S
+= standard algorithm written the usual way, C = real copy of a published implementation.
+[B] factorial_base: 4 lines, 9 files (stdlib fractions.py, more_itertools, jinja2...)
+      'raise ValueError(' / f-string / f-string / ')'
+[B] base_ordinals, string_match: 3 lines, stdlib graphlib.py
+      'raise ValueError(' / f-string / ')'
+[B] score_rank: 3 lines, stdlib collections/__init__.py
+      'if name in seen: raise ValueError(f..) ; seen.add(name)' duplicate check
+[S] search (hand): 3 lines / 39 tokens, stdlib bisect.py
+      the bisect_left loop: lo, hi; mid=(lo+hi)//2; lo=mid+1 / hi=mid. 7 lines, other names (xs, target)
+[B] roman (hand): 80, 65, 58, 44 tokens, num2words lang_SL/HU/FR.py
+      a list of (number, string) pairs; the values are the Roman numerals, the corpus rows are number words
+[S] base_ordinals: 50 tokens, sympy/utilities/misc.py ordinal()
+      English ordinal suffix as an if/elif chain on n % 10 (th/st/nd/rd); other names, guard written
+      differently, f-string return
+[B] json_patch (hand): 47 tokens, stdlib3.13 imaplib.py
+      dict literal of str -> tuple of str (the six RFC 6902 operation names vs IMAP commands)
+[B] inventory (hand): 42 tokens, sympy/core/function.py
+      'if xs and xs[-1][k] == v: xs[-1][j] += q else: xs.append([..])' merge-into-last idiom
+[S] lru (hand): 41 tokens, prompt_toolkit/cache.py
+      store, append key, evict oldest when over capacity; list-based here, deque there; 5 lines
+[B] headline_caser: 39 tokens, stdlib xml/etree/ElementTree.py
+      a set literal of short strings (small words vs HTML tag names)
+[B] ratelimit (hand): 38 tokens, sympy multivariate_resultants.py
+      class header and __init__ attribute assignments
+[B] expr_eval (hand): 38 tokens, portion/io.py
+      'match = regex.match(..); if match is None: raise ValueError(f..)' tokenizer loop
+[S] stay_ledger: 38 tokens, stdlib calendar.py isleap()
+      the one-line Gregorian leap-year expression, identical as an expression; docstring differs
+[B] markdown_inline (hand): 38 tokens, stdlib lib2to3 fix_tuple_params.py
+      'out = []; for x in xs: if isinstance(x, T): out.append(f(x))'
+[B] version_ranges (hand): 37 tokens, sympy/simplify/epathtools.py
+      split a string, raise on an empty part, append
+[B] alnum_check: 36 tokens, sympy/series/gruntz.py
+      isinstance -> TypeError, len == 0 -> ValueError argument checks
+[B] factorial_base, string_match: 36 tokens, intspan core.py / networkx cycles.py
+      'return f(g(a) + g(b))' then a def line; a return followed by a def
+[S*] string_match: 34 tokens, stdlib traceback.py _substitution_cost()
+      see note below
+[S] stats (hand): 27 tokens, stdlib statistics.py median()
+      'return (s[mid-1] + s[mid]) / 2' for an even count; 1file 33% on a 13-line module
+[S] grid_path: 31 tokens, algorithms shortest_distance_from_all_buildings.py
+      the four-neighbour tuple ((x-1,y),(x+1,y),(x,y-1),(x,y+1)) of a grid BFS; pathfinding: max 2 lines
+[-] crc_hex: 22 tokens max in crcmod / crc / crccheck
+      no table or loop shared with the CRC libraries beyond idiom level
+[B/S] sh12 standouts: base_ordinals 91.9, search 88.6, lru 88.5: 1file 36.3 / 40.0 / 44.6
+      below the control maximum (98.4) and near its p90 (86.9); coverage is spread over many files;
+      base_ordinals repeats argument-check idioms, search and lru are 11- and 19-line textbook pieces
+* string_match (model-drafted) holds a private helper _substitution_cost(first, second): return 0 if equal, 1 if equal
+after .lower(), else 2. CPython's traceback.py has a helper of the same name and the same three branches (constants
+_CASE_COST = 1, _MOVE_COST = 2, used for 'Did you mean' suggestions). This is the closest resemblance to published
+code found: a 5-line helper whose name and case-insensitive cost idea match CPython's. It is not a copy of the
+implementation: no line is identical, the surrounding edit_distance is the textbook two-row Levenshtein with
+insert/delete cost 1, while CPython's _levenshtein_distance trims common affixes, uses one row, a max_cost cut-off and
+insert/delete cost 2. CPython is under the PSF licence. Verdict: standard algorithm, with a helper name the drafting
+model most likely recalled from CPython.
+
+7. EACH MODULE AGAINST THE LIBRARIES COVERING THE SAME GROUND (scripts/targeted.py)
+----------------------------------------------------------------------------------
+module          line run tok run  sh12%  counterparts searched (stdlib = both stdlib versions)
+intervals              1      15    6.9  intervaltree portion python-ranges intspan
+roman                  1      16    2.3  roman
+semver                 1      17   13.6  semver packaging semantic-version node-semver
+lru                    1      28   85.8  pylru cachetools stdlib
+wrap                   1      17   36.0  stdlib textwrap3
+stats                  1      27   60.7  stdlib
+ledger                 0       0    0.0  (none chosen: no obvious published counterpart)
+ratelimit              2      20   29.0  token-bucket ratelimit limits pyrate-limiter
+rle                    1      20   31.7  algorithms more-itertools
+search                 3      39   80.0  stdlib algorithms
+totals                 1      13    6.4  toolz more-itertools pydash funcy
+alnum_check            1      17   12.9  python-stdnum luhn
+base_ordinals          2      22   35.9  num2words inflect python-baseconv humanize base58
+batch_code             1      28    8.6  python-stdnum
+calendar_slots         1      16    4.0  intervaltree portion
+crc_hex                1      22    9.3  crcmod crc crccheck
+cron_fields            1      21   20.4  croniter cronsim python-crontab crontab cron-descriptor
+csv_lines              1      26   59.7  stdlib unicodecsv tablib
+diff_lines             2      27   41.1  stdlib diff-match-patch
+duration_text          1      21   11.7  pytimeparse pytimeparse2 durations durationpy humanfriendly isodate humanize
+expr_eval              1      25   23.7  simpleeval asteval py-expression-eval pyparsing
+factorial_base         4      27   64.4  sympy more-itertools
+grant_overrides        0      30   48.8  casbin
+grid_path              2      31   44.0  pathfinding networkx dijkstar algorithms
+headline_caser         2      37   13.8  titlecase python-string-utils inflection
+inventory              0       0    0.0  (none chosen: no obvious published counterpart)
+json_patch             1      20   28.1  jsonpatch jsonpointer dpath glom
+league_math            1      18    4.8  elo glicko2 ranking
+markdown_inline        1      26   28.9  mistune markdown markdown2 commonmark markdown-it-py
+pathnorm               2      24   61.3  stdlib wcmatch pathspec
+print_queue_sim        2      30   61.1  simpy stdlib
+range_set              2      20   19.5  intspan python-ranges portion intervaltree
+score_rank             0      12    0.2  ranking
+stay_ledger            2      38   56.5  python-dateutil pendulum stdlib
+string_match           3      34   53.6  textdistance strsimpy jellyfish thefuzz stdlib wcmatch algorithms Levenshtein
+task_graph             1      34   74.4  stdlib toposort networkx
+template_fill          2      26   54.7  jinja2 mako chevron pystache stdlib
+text_cursor            2      30   64.2  prompt-toolkit stdlib
+text_table             1      22   24.0  tabulate prettytable texttable terminaltables rich
+ttl_cache              1      23   28.5  cachetools expiringdict
+vending_machine        1      19    8.5  transitions python-statemachine
+version_ranges         1      26   22.5  semver semantic-version node-semver packaging
+sh6 is 0.0% in every row. The longest are search <-> bisect.py (39), stay_ledger <-> calendar.py (38), headline_caser <->
+string_utils (37, a list of strings), string_match <-> traceback.py (34): all covered in section 6.
+
+8. LIMITS
+---------
+This compares against the corpus listed in section 3 only: two CPython standard libraries (without their test suites)
+and 114 PyPI packages at their latest release. It does not cover the whole of GitHub, older releases, code in other
+languages, tutorials, Stack Overflow, Rosetta Code, LeetCode-style solutions, or the training data of DeepSeek-V4-Pro,
+Kimi-K3.1-Pro or Claude. A paraphrased copy (same logic, statements reordered or restructured) would not be found: the
+method detects verbatim, renamed or reformatted runs, not a rewrite. Docstrings were checked for identity and 8-word
+runs against corpus docstrings only, not against comments, README files or documentation. Counterpart libraries were
+chosen by hand from the module names and contents; a module mirroring a library outside the list would show nothing
+here.
+
+9. CONCLUSION
+-------------
+No reference module copies code from the corpus. Across the 42 modules (26 hand-written, 16 model-drafted) the longest
+run of identical normalised lines shared with any of 6,022 published files is 4 lines, and it is an error-raising
+block; no 6-line window of any module occurs anywhere in the corpus; the longest renamed-token run is 80 tokens, a
+table of Roman numeral pairs matched against tables of number words, and otherwise at most 50; no docstring, and no
+8-word run of one, occurs in the corpus. On every discriminating statistic the modules sit at or below the level of
+independently written published files (control 5c) and far below the known copies the method does detect (textwrap3,
+vendored packaging). What resemblance exists is boilerplate or a standard algorithm written the usual way (binary
+search, leap-year test, ordinal suffix, LRU eviction, grid neighbours); the one item worth knowing is string_match's
+5-line _substitution_cost helper, which shares its name and cost scheme with a CPython traceback.py helper without
+copying that implementation. The model-drafted modules do not differ from the hand-written ones on any measure. This
+holds for the listed corpus only.
+
+10. FILES
+---------
+Scratchpad (session-local, may be cleaned): /private/tmp/claude-501/-Users-tim-Me-whitecircle-hackathon-halo-private/
+eaa34f22-a658-40a2-84a4-8973c1940917/scratchpad/provenance/ with scripts/ (extract_refs.py, fetch_pkgs.py, normalise.py,
+build_corpus.py, compare.py, inspect_matches.py, targeted.py, singlefile.py, write_log.py), pkgs/ (archives, _manifest.json),
+src/ (unpacked .py), refs/ (extracted module sources), out/ (results.json, inspect.txt, targeted.txt, singlefile.json).
+Order: extract_refs -> fetch_pkgs -> build_corpus -> compare -> inspect_matches / targeted / singlefile -> write_log.
