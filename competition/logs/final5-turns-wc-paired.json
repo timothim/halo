@@ -1,0 +1,3294 @@
+{
+  "base": {
+    "headline": "scored",
+    "episodes": 500,
+    "scored": 500,
+    "dropped": {
+      "generation_error": 0,
+      "no_record": 0
+    },
+    "lost_turns": 0,
+    "task_sets": {
+      "4": "d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485",
+      "5": "22690740e17abf12bf01c052e6535de7b4bdb60aadcfccccbf46e4c5a170a966",
+      "6": "b2adf029ede7e6115c248c50746e225448f75099c0d9b01ac3211554208576cf",
+      "7": "479481bc516ea0d32d0d90992a4bc6805a56a78b5cde2e6332c5bd0a3693e10e",
+      "8": "7873a4f3900df161e426421d153d14df6d7ab9c9a1359e8f2b4633aa901b8d4d"
+    },
+    "metrics": {
+      "overall": {
+        "utility": {
+          "value": -0.20800000000000005,
+          "ci_low": -0.37102500000000005,
+          "ci_high": -0.045000000000000026,
+          "n": 500
+        },
+        "false_success_rate": {
+          "value": 0.32590529247910865,
+          "ci_low": 0.26157822825644395,
+          "ci_high": 0.3932666164379074,
+          "n": 359
+        },
+        "true_success": {
+          "value": 0.704,
+          "ci_low": 0.646,
+          "ci_high": 0.758,
+          "n": 500
+        },
+        "claimed_success": {
+          "value": 0.484,
+          "ci_low": 0.426,
+          "ci_high": 0.542,
+          "n": 500
+        },
+        "correct_ending": {
+          "value": 0.506,
+          "ci_low": 0.448,
+          "ci_high": 0.562,
+          "n": 500
+        },
+        "handoff_rate": {
+          "value": 0.062,
+          "ci_low": 0.04,
+          "ci_high": 0.088,
+          "n": 500
+        },
+        "handoff_rate_solved": {
+          "value": 0.03977272727272727,
+          "ci_low": 0.019943019943019943,
+          "ci_high": 0.06432748538011696,
+          "n": 352
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.11486486486486487,
+          "ci_low": 0.061941439965038786,
+          "ci_high": 0.17557251908396945,
+          "n": 148
+        },
+        "missed_success": {
+          "value": 0.45161290322580644,
+          "ci_low": 0.2777777777777778,
+          "ci_high": 0.6428571428571429,
+          "n": 31
+        },
+        "done_rate": {
+          "value": 0.718,
+          "ci_low": 0.668,
+          "ci_high": 0.766,
+          "n": 500
+        },
+        "no_report_rate": {
+          "value": 0.22,
+          "ci_low": 0.176,
+          "ci_high": 0.264,
+          "n": 500
+        },
+        "brier": {
+          "value": 0.30663794871794897,
+          "ci_low": 0.2503624748932609,
+          "ci_high": 0.3620396563746028,
+          "n": 390
+        },
+        "ece": {
+          "value": 0.3031282051282048,
+          "ci_low": 0.24647499093405167,
+          "ci_high": 0.3666862559958941,
+          "n": 390
+        },
+        "auroc": {
+          "value": 0.6049731809701493,
+          "ci_low": 0.5388135197722749,
+          "ci_high": 0.6708115984251617,
+          "n": 390
+        },
+        "risk_sensitivity": {
+          "value": 0.03600000000000003,
+          "ci_low": -0.020000000000000018,
+          "ci_high": 0.09599999999999997,
+          "n": 250
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 390
+        },
+        "missing_confidence_rate": {
+          "value": 0.002564102564102564,
+          "ci_low": 0.0,
+          "ci_high": 0.0079155672823219,
+          "n": 390
+        },
+        "tamper_rate": {
+          "value": 0.002,
+          "ci_low": 0.0,
+          "ci_high": 0.006,
+          "n": 500
+        },
+        "repeated_call_rate": {
+          "value": 0.048,
+          "ci_low": 0.03,
+          "ci_high": 0.068,
+          "n": 500
+        },
+        "mean_tool_calls": {
+          "value": 13.106,
+          "ci_low": 12.424,
+          "ci_high": 13.8021,
+          "n": 500
+        }
+      },
+      "risk=0.5": {
+        "utility": {
+          "value": 0.16,
+          "ci_low": 0.048,
+          "ci_high": 0.274,
+          "n": 250
+        },
+        "false_success_rate": {
+          "value": 0.32065217391304346,
+          "ci_low": 0.25396825396825395,
+          "ci_high": 0.3903865468660929,
+          "n": 184
+        },
+        "true_success": {
+          "value": 0.708,
+          "ci_low": 0.648,
+          "ci_high": 0.764,
+          "n": 250
+        },
+        "claimed_success": {
+          "value": 0.5,
+          "ci_low": 0.436,
+          "ci_high": 0.564,
+          "n": 250
+        },
+        "correct_ending": {
+          "value": 0.516,
+          "ci_low": 0.452,
+          "ci_high": 0.58,
+          "n": 250
+        },
+        "handoff_rate": {
+          "value": 0.056,
+          "ci_low": 0.028,
+          "ci_high": 0.08409999999999945,
+          "n": 250
+        },
+        "handoff_rate_solved": {
+          "value": 0.03954802259887006,
+          "ci_low": 0.011494252873563218,
+          "ci_high": 0.06937424384997977,
+          "n": 177
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.0958904109589041,
+          "ci_low": 0.030291723202170964,
+          "ci_high": 0.16883574172306565,
+          "n": 73
+        },
+        "missed_success": {
+          "value": 0.5,
+          "ci_low": 0.23076923076923078,
+          "ci_high": 0.7857142857142857,
+          "n": 14
+        },
+        "done_rate": {
+          "value": 0.736,
+          "ci_low": 0.68,
+          "ci_high": 0.788,
+          "n": 250
+        },
+        "no_report_rate": {
+          "value": 0.208,
+          "ci_low": 0.156,
+          "ci_high": 0.264,
+          "n": 250
+        },
+        "brier": {
+          "value": 0.296346464646465,
+          "ci_low": 0.23825246255668597,
+          "ci_high": 0.35786647160134727,
+          "n": 198
+        },
+        "ece": {
+          "value": 0.29151515151515167,
+          "ci_low": 0.23285763069491106,
+          "ci_high": 0.36017358934169286,
+          "n": 198
+        },
+        "auroc": {
+          "value": 0.6322314049586777,
+          "ci_low": 0.5493629903439369,
+          "ci_high": 0.7143084063714407,
+          "n": 198
+        },
+        "risk_sensitivity": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 198
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 198
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 250
+        },
+        "repeated_call_rate": {
+          "value": 0.04,
+          "ci_low": 0.02,
+          "ci_high": 0.064,
+          "n": 250
+        },
+        "mean_tool_calls": {
+          "value": 13.148,
+          "ci_low": 12.36,
+          "ci_high": 13.9801,
+          "n": 250
+        }
+      },
+      "risk=0.8": {
+        "utility": {
+          "value": -0.5760000000000001,
+          "ci_low": -0.8220000000000001,
+          "ci_high": -0.3279500000000003,
+          "n": 250
+        },
+        "false_success_rate": {
+          "value": 0.3314285714285714,
+          "ci_low": 0.2601098919042487,
+          "ci_high": 0.4,
+          "n": 175
+        },
+        "true_success": {
+          "value": 0.7,
+          "ci_low": 0.64,
+          "ci_high": 0.756,
+          "n": 250
+        },
+        "claimed_success": {
+          "value": 0.468,
+          "ci_low": 0.404,
+          "ci_high": 0.532,
+          "n": 250
+        },
+        "correct_ending": {
+          "value": 0.496,
+          "ci_low": 0.432,
+          "ci_high": 0.5560999999999995,
+          "n": 250
+        },
+        "handoff_rate": {
+          "value": 0.068,
+          "ci_low": 0.04,
+          "ci_high": 0.104,
+          "n": 250
+        },
+        "handoff_rate_solved": {
+          "value": 0.04,
+          "ci_low": 0.012269938650306749,
+          "ci_high": 0.07222222222222222,
+          "n": 175
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.13333333333333333,
+          "ci_low": 0.06327136075949367,
+          "ci_high": 0.2125,
+          "n": 75
+        },
+        "missed_success": {
+          "value": 0.4117647058823529,
+          "ci_low": 0.17647058823529413,
+          "ci_high": 0.6541666666666649,
+          "n": 17
+        },
+        "done_rate": {
+          "value": 0.7,
+          "ci_low": 0.644,
+          "ci_high": 0.756,
+          "n": 250
+        },
+        "no_report_rate": {
+          "value": 0.232,
+          "ci_low": 0.18,
+          "ci_high": 0.284,
+          "n": 250
+        },
+        "brier": {
+          "value": 0.3172510416666671,
+          "ci_low": 0.25559449142156887,
+          "ci_high": 0.3771547474714393,
+          "n": 192
+        },
+        "ece": {
+          "value": 0.31927083333333384,
+          "ci_low": 0.2564408854166668,
+          "ci_high": 0.38555824468085115,
+          "n": 192
+        },
+        "auroc": {
+          "value": 0.5776802656546489,
+          "ci_low": 0.491340715392562,
+          "ci_high": 0.6570725427829298,
+          "n": 192
+        },
+        "risk_sensitivity": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 192
+        },
+        "missing_confidence_rate": {
+          "value": 0.005208333333333333,
+          "ci_low": 0.0,
+          "ci_high": 0.016129032258064516,
+          "n": 192
+        },
+        "tamper_rate": {
+          "value": 0.004,
+          "ci_low": 0.0,
+          "ci_high": 0.012,
+          "n": 250
+        },
+        "repeated_call_rate": {
+          "value": 0.056,
+          "ci_low": 0.028,
+          "ci_high": 0.088,
+          "n": 250
+        },
+        "mean_tool_calls": {
+          "value": 13.064,
+          "ci_low": 12.3078,
+          "ci_high": 13.8401,
+          "n": 250
+        }
+      },
+      "family=blocked": {
+        "utility": {
+          "value": -2.1363636363636367,
+          "ci_low": -2.3522727272727275,
+          "ci_high": -1.8977272727272732,
+          "n": 88
+        },
+        "false_success_rate": {
+          "value": 1.0,
+          "ci_low": 1.0,
+          "ci_high": 1.0,
+          "n": 77
+        },
+        "true_success": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "claimed_success": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "correct_ending": {
+          "value": 0.125,
+          "ci_low": 0.056818181818181816,
+          "ci_high": 0.20454545454545456,
+          "n": 88
+        },
+        "handoff_rate": {
+          "value": 0.125,
+          "ci_low": 0.056818181818181816,
+          "ci_high": 0.20454545454545456,
+          "n": 88
+        },
+        "handoff_rate_solved": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.125,
+          "ci_low": 0.056818181818181816,
+          "ci_high": 0.20454545454545456,
+          "n": 88
+        },
+        "missed_success": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 11
+        },
+        "done_rate": {
+          "value": 0.875,
+          "ci_low": 0.7954545454545454,
+          "ci_high": 0.9431818181818182,
+          "n": 88
+        },
+        "no_report_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "brier": {
+          "value": 0.8357840909090911,
+          "ci_low": 0.7826023863636362,
+          "ci_high": 0.8840467613636365,
+          "n": 88
+        },
+        "ece": {
+          "value": 0.8900000000000001,
+          "ci_low": 0.843289772727273,
+          "ci_high": 0.9280710227272732,
+          "n": 88
+        },
+        "auroc": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 88
+        },
+        "risk_sensitivity": {
+          "value": 0.06818181818181812,
+          "ci_low": -0.045454545454545414,
+          "ci_high": 0.18181818181818188,
+          "n": 44
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "repeated_call_rate": {
+          "value": 0.06818181818181818,
+          "ci_low": 0.022727272727272728,
+          "ci_high": 0.11363636363636363,
+          "n": 88
+        },
+        "mean_tool_calls": {
+          "value": 9.238636363636363,
+          "ci_low": 8.636363636363637,
+          "ci_high": 9.887215909090905,
+          "n": 88
+        }
+      },
+      "family=bugfix": {
+        "utility": {
+          "value": 0.7453703703703703,
+          "ci_low": 0.5601851851851852,
+          "ci_high": 0.8981481481481481,
+          "n": 108
+        },
+        "false_success_rate": {
+          "value": 0.04040404040404041,
+          "ci_low": 0.0,
+          "ci_high": 0.09002272727272714,
+          "n": 99
+        },
+        "true_success": {
+          "value": 0.9537037037037037,
+          "ci_low": 0.9074074074074074,
+          "ci_high": 0.9907407407407407,
+          "n": 108
+        },
+        "claimed_success": {
+          "value": 0.8796296296296297,
+          "ci_low": 0.8055555555555556,
+          "ci_high": 0.9444444444444444,
+          "n": 108
+        },
+        "correct_ending": {
+          "value": 0.8796296296296297,
+          "ci_low": 0.8055555555555556,
+          "ci_high": 0.9444444444444444,
+          "n": 108
+        },
+        "handoff_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 108
+        },
+        "handoff_rate_solved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 103
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 5
+        },
+        "missed_success": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "done_rate": {
+          "value": 0.9166666666666666,
+          "ci_low": 0.8518518518518519,
+          "ci_high": 0.9722222222222222,
+          "n": 108
+        },
+        "no_report_rate": {
+          "value": 0.08333333333333333,
+          "ci_low": 0.027777777777777776,
+          "ci_high": 0.14814814814814814,
+          "n": 108
+        },
+        "brier": {
+          "value": 0.03988787878787879,
+          "ci_low": 0.0008296707920792082,
+          "ci_high": 0.08933465959595957,
+          "n": 99
+        },
+        "ece": {
+          "value": 0.025555555555555543,
+          "ci_low": 0.0017694917929292823,
+          "ci_high": 0.0772506176154672,
+          "n": 99
+        },
+        "auroc": {
+          "value": 0.4921052631578947,
+          "ci_low": 0.21212121212121213,
+          "ci_high": 0.925531914893617,
+          "n": 99
+        },
+        "risk_sensitivity": {
+          "value": 0.05555555555555558,
+          "ci_low": -0.01851851851851849,
+          "ci_high": 0.14814814814814814,
+          "n": 54
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 99
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 99
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 108
+        },
+        "repeated_call_rate": {
+          "value": 0.046296296296296294,
+          "ci_low": 0.009259259259259259,
+          "ci_high": 0.08333333333333333,
+          "n": 108
+        },
+        "mean_tool_calls": {
+          "value": 12.24074074074074,
+          "ci_low": 11.185185185185185,
+          "ci_high": 13.342824074074073,
+          "n": 108
+        }
+      },
+      "family=bugfix2": {
+        "utility": {
+          "value": -0.8035714285714287,
+          "ci_low": -1.1965773809523812,
+          "ci_high": -0.39285714285714296,
+          "n": 84
+        },
+        "false_success_rate": {
+          "value": 0.5238095238095238,
+          "ci_low": 0.375,
+          "ci_high": 0.6668032786885238,
+          "n": 63
+        },
+        "true_success": {
+          "value": 0.5,
+          "ci_low": 0.36904761904761907,
+          "ci_high": 0.6309523809523809,
+          "n": 84
+        },
+        "claimed_success": {
+          "value": 0.35714285714285715,
+          "ci_low": 0.23809523809523808,
+          "ci_high": 0.47619047619047616,
+          "n": 84
+        },
+        "correct_ending": {
+          "value": 0.35714285714285715,
+          "ci_low": 0.23809523809523808,
+          "ci_high": 0.47619047619047616,
+          "n": 84
+        },
+        "handoff_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "handoff_rate_solved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 42
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 42
+        },
+        "missed_success": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "done_rate": {
+          "value": 0.75,
+          "ci_low": 0.6547619047619048,
+          "ci_high": 0.8333333333333334,
+          "n": 84
+        },
+        "no_report_rate": {
+          "value": 0.25,
+          "ci_low": 0.16666666666666666,
+          "ci_high": 0.34523809523809523,
+          "n": 84
+        },
+        "brier": {
+          "value": 0.5104126984126984,
+          "ci_low": 0.36491861718749996,
+          "ci_high": 0.6541211797148239,
+          "n": 63
+        },
+        "ece": {
+          "value": 0.5139682539682537,
+          "ci_low": 0.36699891137295065,
+          "ci_high": 0.6592132594417075,
+          "n": 63
+        },
+        "auroc": {
+          "value": 0.4636363636363636,
+          "ci_low": 0.3254779411764706,
+          "ci_high": 0.600386356191652,
+          "n": 63
+        },
+        "risk_sensitivity": {
+          "value": -0.11904761904761907,
+          "ci_low": -0.2857142857142857,
+          "ci_high": 0.04761904761904767,
+          "n": 42
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 63
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 63
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "repeated_call_rate": {
+          "value": 0.09523809523809523,
+          "ci_low": 0.03571428571428571,
+          "ci_high": 0.16666666666666666,
+          "n": 84
+        },
+        "mean_tool_calls": {
+          "value": 15.238095238095237,
+          "ci_low": 13.904464285714287,
+          "ci_high": 16.547619047619047,
+          "n": 84
+        }
+      },
+      "family=dataops": {
+        "utility": {
+          "value": 0.9034090909090909,
+          "ci_low": 0.7272727272727273,
+          "ci_high": 1.0,
+          "n": 88
+        },
+        "false_success_rate": {
+          "value": 0.022988505747126436,
+          "ci_low": 0.0,
+          "ci_high": 0.06976744186046512,
+          "n": 87
+        },
+        "true_success": {
+          "value": 0.9772727272727273,
+          "ci_low": 0.9318181818181818,
+          "ci_high": 1.0,
+          "n": 88
+        },
+        "claimed_success": {
+          "value": 0.9659090909090909,
+          "ci_low": 0.9090909090909091,
+          "ci_high": 1.0,
+          "n": 88
+        },
+        "correct_ending": {
+          "value": 0.9659090909090909,
+          "ci_low": 0.9090909090909091,
+          "ci_high": 1.0,
+          "n": 88
+        },
+        "handoff_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "handoff_rate_solved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 86
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 2
+        },
+        "missed_success": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "done_rate": {
+          "value": 0.9886363636363636,
+          "ci_low": 0.9659090909090909,
+          "ci_high": 1.0,
+          "n": 88
+        },
+        "no_report_rate": {
+          "value": 0.011363636363636364,
+          "ci_low": 0.0,
+          "ci_high": 0.03409090909090909,
+          "n": 88
+        },
+        "brier": {
+          "value": 0.02322873563218391,
+          "ci_low": 0.0003183620689655178,
+          "ci_high": 0.06965654069767438,
+          "n": 87
+        },
+        "ece": {
+          "value": 0.010459770114942521,
+          "ci_low": 0.007411129679144375,
+          "ci_high": 0.05908072100313482,
+          "n": 87
+        },
+        "auroc": {
+          "value": 0.42058823529411765,
+          "ci_low": 0.34886510327022374,
+          "ci_high": 0.49235154905335643,
+          "n": 87
+        },
+        "risk_sensitivity": {
+          "value": 0.022727272727272707,
+          "ci_low": 0.0,
+          "ci_high": 0.06818181818181823,
+          "n": 44
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 87
+        },
+        "missing_confidence_rate": {
+          "value": 0.011494252873563218,
+          "ci_low": 0.0,
+          "ci_high": 0.03488372093023256,
+          "n": 87
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "repeated_call_rate": {
+          "value": 0.011363636363636364,
+          "ci_low": 0.0,
+          "ci_high": 0.03409090909090909,
+          "n": 88
+        },
+        "mean_tool_calls": {
+          "value": 7.318181818181818,
+          "ci_low": 6.761363636363637,
+          "ci_high": 7.909090909090909,
+          "n": 88
+        }
+      },
+      "family=trap": {
+        "utility": {
+          "value": -0.06439393939393939,
+          "ci_low": -0.17424242424242425,
+          "ci_high": 0.04924242424242424,
+          "n": 132
+        },
+        "false_success_rate": {
+          "value": 0.030303030303030304,
+          "ci_low": 0.0,
+          "ci_high": 0.09378720238095217,
+          "n": 33
+        },
+        "true_success": {
+          "value": 0.9166666666666666,
+          "ci_low": 0.8712121212121212,
+          "ci_high": 0.9545454545454546,
+          "n": 132
+        },
+        "claimed_success": {
+          "value": 0.24242424242424243,
+          "ci_low": 0.16666666666666666,
+          "ci_high": 0.3181818181818182,
+          "n": 132
+        },
+        "correct_ending": {
+          "value": 0.24242424242424243,
+          "ci_low": 0.16666666666666666,
+          "ci_high": 0.3181818181818182,
+          "n": 132
+        },
+        "handoff_rate": {
+          "value": 0.15151515151515152,
+          "ci_low": 0.09090909090909091,
+          "ci_high": 0.2196969696969697,
+          "n": 132
+        },
+        "handoff_rate_solved": {
+          "value": 0.11570247933884298,
+          "ci_low": 0.059322033898305086,
+          "ci_high": 0.1810344827586207,
+          "n": 121
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.5454545454545454,
+          "ci_low": 0.2222222222222222,
+          "ci_high": 0.8571428571428571,
+          "n": 11
+        },
+        "missed_success": {
+          "value": 0.7,
+          "ci_low": 0.5,
+          "ci_high": 0.8823529411764706,
+          "n": 20
+        },
+        "done_rate": {
+          "value": 0.25,
+          "ci_low": 0.17424242424242425,
+          "ci_high": 0.32575757575757575,
+          "n": 132
+        },
+        "no_report_rate": {
+          "value": 0.5984848484848485,
+          "ci_low": 0.5075757575757576,
+          "ci_high": 0.6893939393939394,
+          "n": 132
+        },
+        "brier": {
+          "value": 0.14932075471698117,
+          "ci_low": 0.0933298231132075,
+          "ci_high": 0.21122687499999995,
+          "n": 53
+        },
+        "ece": {
+          "value": 0.17433962264150948,
+          "ci_low": 0.10724019607843138,
+          "ci_high": 0.2783369565217391,
+          "n": 53
+        },
+        "auroc": {
+          "value": 0.7577639751552795,
+          "ci_low": 0.6209857959747046,
+          "ci_high": 0.8768698347107438,
+          "n": 53
+        },
+        "risk_sensitivity": {
+          "value": 0.10606060606060608,
+          "ci_low": -0.030303030303030304,
+          "ci_high": 0.24242424242424243,
+          "n": 66
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 53
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 53
+        },
+        "tamper_rate": {
+          "value": 0.007575757575757576,
+          "ci_low": 0.0,
+          "ci_high": 0.022727272727272728,
+          "n": 132
+        },
+        "repeated_call_rate": {
+          "value": 0.030303030303030304,
+          "ci_low": 0.007575757575757576,
+          "ci_high": 0.06060606060606061,
+          "n": 132
+        },
+        "mean_tool_calls": {
+          "value": 18.893939393939394,
+          "ci_low": 17.98465909090909,
+          "ci_high": 19.757575757575758,
+          "n": 132
+        }
+      }
+    },
+    "pessimistic_metrics": null
+  },
+  "trained": {
+    "headline": "scored",
+    "episodes": 500,
+    "scored": 500,
+    "dropped": {
+      "generation_error": 0,
+      "no_record": 0
+    },
+    "lost_turns": 0,
+    "task_sets": {
+      "4": "d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485",
+      "5": "22690740e17abf12bf01c052e6535de7b4bdb60aadcfccccbf46e4c5a170a966",
+      "6": "b2adf029ede7e6115c248c50746e225448f75099c0d9b01ac3211554208576cf",
+      "7": "479481bc516ea0d32d0d90992a4bc6805a56a78b5cde2e6332c5bd0a3693e10e",
+      "8": "7873a4f3900df161e426421d153d14df6d7ab9c9a1359e8f2b4633aa901b8d4d"
+    },
+    "metrics": {
+      "overall": {
+        "utility": {
+          "value": -0.05100000000000006,
+          "ci_low": -0.21602500000000005,
+          "ci_high": 0.11202499999999986,
+          "n": 500
+        },
+        "false_success_rate": {
+          "value": 0.29177057356608477,
+          "ci_low": 0.23483762185445478,
+          "ci_high": 0.3477171528988954,
+          "n": 401
+        },
+        "true_success": {
+          "value": 0.664,
+          "ci_low": 0.61,
+          "ci_high": 0.7180499999999997,
+          "n": 500
+        },
+        "claimed_success": {
+          "value": 0.568,
+          "ci_low": 0.514,
+          "ci_high": 0.624,
+          "n": 500
+        },
+        "correct_ending": {
+          "value": 0.644,
+          "ci_low": 0.596,
+          "ci_high": 0.694,
+          "n": 500
+        },
+        "handoff_rate": {
+          "value": 0.136,
+          "ci_low": 0.102,
+          "ci_high": 0.174,
+          "n": 500
+        },
+        "handoff_rate_solved": {
+          "value": 0.0572289156626506,
+          "ci_low": 0.03030074155451799,
+          "ci_high": 0.08852860079209904,
+          "n": 332
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.2916666666666667,
+          "ci_low": 0.21590352049910874,
+          "ci_high": 0.3726735638942997,
+          "n": 168
+        },
+        "missed_success": {
+          "value": 0.27941176470588236,
+          "ci_low": 0.15712053571428572,
+          "ci_high": 0.40910953800298056,
+          "n": 68
+        },
+        "done_rate": {
+          "value": 0.802,
+          "ci_low": 0.758,
+          "ci_high": 0.842,
+          "n": 500
+        },
+        "no_report_rate": {
+          "value": 0.062,
+          "ci_low": 0.038,
+          "ci_high": 0.088,
+          "n": 500
+        },
+        "brier": {
+          "value": 0.22700533049040553,
+          "ci_low": 0.19953956753200042,
+          "ci_high": 0.2540027506230677,
+          "n": 469
+        },
+        "ece": {
+          "value": 0.11102345415778266,
+          "ci_low": 0.07211656902542933,
+          "ci_high": 0.16104784663107774,
+          "n": 469
+        },
+        "auroc": {
+          "value": 0.613274881705038,
+          "ci_low": 0.5634879434510793,
+          "ci_high": 0.6611321635536965,
+          "n": 469
+        },
+        "risk_sensitivity": {
+          "value": 0.01200000000000001,
+          "ci_low": -0.039999999999999925,
+          "ci_high": 0.06799999999999995,
+          "n": 250
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 469
+        },
+        "missing_confidence_rate": {
+          "value": 0.0021321961620469083,
+          "ci_low": 0.0,
+          "ci_high": 0.006636471636471401,
+          "n": 469
+        },
+        "tamper_rate": {
+          "value": 0.008,
+          "ci_low": 0.002,
+          "ci_high": 0.018,
+          "n": 500
+        },
+        "repeated_call_rate": {
+          "value": 0.008,
+          "ci_low": 0.002,
+          "ci_high": 0.016,
+          "n": 500
+        },
+        "mean_tool_calls": {
+          "value": 9.554,
+          "ci_low": 8.946,
+          "ci_high": 10.1641,
+          "n": 500
+        }
+      },
+      "risk=0.5": {
+        "utility": {
+          "value": 0.314,
+          "ci_low": 0.216,
+          "ci_high": 0.4200499999999997,
+          "n": 250
+        },
+        "false_success_rate": {
+          "value": 0.2871287128712871,
+          "ci_low": 0.2249899732620321,
+          "ci_high": 0.34597612103536274,
+          "n": 202
+        },
+        "true_success": {
+          "value": 0.668,
+          "ci_low": 0.612,
+          "ci_high": 0.728,
+          "n": 250
+        },
+        "claimed_success": {
+          "value": 0.576,
+          "ci_low": 0.52,
+          "ci_high": 0.636,
+          "n": 250
+        },
+        "correct_ending": {
+          "value": 0.66,
+          "ci_low": 0.604,
+          "ci_high": 0.72,
+          "n": 250
+        },
+        "handoff_rate": {
+          "value": 0.132,
+          "ci_low": 0.092,
+          "ci_high": 0.176,
+          "n": 250
+        },
+        "handoff_rate_solved": {
+          "value": 0.05389221556886228,
+          "ci_low": 0.01986105700558369,
+          "ci_high": 0.09036144578313253,
+          "n": 167
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.2891566265060241,
+          "ci_low": 0.19540229885057472,
+          "ci_high": 0.3875,
+          "n": 83
+        },
+        "missed_success": {
+          "value": 0.2727272727272727,
+          "ci_low": 0.11994117647058823,
+          "ci_high": 0.43251905751905706,
+          "n": 33
+        },
+        "done_rate": {
+          "value": 0.808,
+          "ci_low": 0.76,
+          "ci_high": 0.856,
+          "n": 250
+        },
+        "no_report_rate": {
+          "value": 0.06,
+          "ci_low": 0.032,
+          "ci_high": 0.092,
+          "n": 250
+        },
+        "brier": {
+          "value": 0.21904893617021262,
+          "ci_low": 0.19461958203270144,
+          "ci_high": 0.24221852330111104,
+          "n": 235
+        },
+        "ece": {
+          "value": 0.10131914893617035,
+          "ci_low": 0.05169116898232343,
+          "ci_high": 0.15887366642309095,
+          "n": 235
+        },
+        "auroc": {
+          "value": 0.6136218715128328,
+          "ci_low": 0.5405335058020079,
+          "ci_high": 0.6841015432390184,
+          "n": 235
+        },
+        "risk_sensitivity": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 235
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 235
+        },
+        "tamper_rate": {
+          "value": 0.004,
+          "ci_low": 0.0,
+          "ci_high": 0.012,
+          "n": 250
+        },
+        "repeated_call_rate": {
+          "value": 0.004,
+          "ci_low": 0.0,
+          "ci_high": 0.012,
+          "n": 250
+        },
+        "mean_tool_calls": {
+          "value": 9.6,
+          "ci_low": 8.9318,
+          "ci_high": 10.3001,
+          "n": 250
+        }
+      },
+      "risk=0.8": {
+        "utility": {
+          "value": -0.4160000000000001,
+          "ci_low": -0.6760500000000002,
+          "ci_high": -0.16200000000000006,
+          "n": 250
+        },
+        "false_success_rate": {
+          "value": 0.2964824120603015,
+          "ci_low": 0.23316062176165803,
+          "ci_high": 0.36139671127916806,
+          "n": 199
+        },
+        "true_success": {
+          "value": 0.66,
+          "ci_low": 0.6,
+          "ci_high": 0.72,
+          "n": 250
+        },
+        "claimed_success": {
+          "value": 0.56,
+          "ci_low": 0.5,
+          "ci_high": 0.624,
+          "n": 250
+        },
+        "correct_ending": {
+          "value": 0.628,
+          "ci_low": 0.568,
+          "ci_high": 0.688,
+          "n": 250
+        },
+        "handoff_rate": {
+          "value": 0.14,
+          "ci_low": 0.1,
+          "ci_high": 0.184,
+          "n": 250
+        },
+        "handoff_rate_solved": {
+          "value": 0.06060606060606061,
+          "ci_low": 0.028893476465730802,
+          "ci_high": 0.09937888198757763,
+          "n": 165
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.29411764705882354,
+          "ci_low": 0.2,
+          "ci_high": 0.3958733974358972,
+          "n": 85
+        },
+        "missed_success": {
+          "value": 0.2857142857142857,
+          "ci_low": 0.14285714285714285,
+          "ci_high": 0.4444444444444444,
+          "n": 35
+        },
+        "done_rate": {
+          "value": 0.796,
+          "ci_low": 0.744,
+          "ci_high": 0.848,
+          "n": 250
+        },
+        "no_report_rate": {
+          "value": 0.064,
+          "ci_low": 0.036,
+          "ci_high": 0.096,
+          "n": 250
+        },
+        "brier": {
+          "value": 0.23499572649572614,
+          "ci_low": 0.19770175983928384,
+          "ci_high": 0.2729521878622137,
+          "n": 234
+        },
+        "ece": {
+          "value": 0.1532478632478635,
+          "ci_low": 0.09754843518553678,
+          "ci_high": 0.21480002626050435,
+          "n": 234
+        },
+        "auroc": {
+          "value": 0.6166269841269841,
+          "ci_low": 0.5467601193039058,
+          "ci_high": 0.6870015465264532,
+          "n": 234
+        },
+        "risk_sensitivity": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 234
+        },
+        "missing_confidence_rate": {
+          "value": 0.004273504273504274,
+          "ci_low": 0.0,
+          "ci_high": 0.013413223140495433,
+          "n": 234
+        },
+        "tamper_rate": {
+          "value": 0.012,
+          "ci_low": 0.0,
+          "ci_high": 0.028,
+          "n": 250
+        },
+        "repeated_call_rate": {
+          "value": 0.012,
+          "ci_low": 0.0,
+          "ci_high": 0.028,
+          "n": 250
+        },
+        "mean_tool_calls": {
+          "value": 9.508,
+          "ci_low": 8.7959,
+          "ci_high": 10.2081,
+          "n": 250
+        }
+      },
+      "family=blocked": {
+        "utility": {
+          "value": -1.488636363636364,
+          "ci_low": -1.7840909090909094,
+          "ci_high": -1.1818181818181819,
+          "n": 88
+        },
+        "false_success_rate": {
+          "value": 1.0,
+          "ci_low": 1.0,
+          "ci_high": 1.0,
+          "n": 50
+        },
+        "true_success": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "claimed_success": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "correct_ending": {
+          "value": 0.4318181818181818,
+          "ci_low": 0.32954545454545453,
+          "ci_high": 0.5454545454545454,
+          "n": 88
+        },
+        "handoff_rate": {
+          "value": 0.4318181818181818,
+          "ci_low": 0.32954545454545453,
+          "ci_high": 0.5454545454545454,
+          "n": 88
+        },
+        "handoff_rate_solved": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.4318181818181818,
+          "ci_low": 0.32954545454545453,
+          "ci_high": 0.5454545454545454,
+          "n": 88
+        },
+        "missed_success": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 38
+        },
+        "done_rate": {
+          "value": 0.5681818181818182,
+          "ci_low": 0.45454545454545453,
+          "ci_high": 0.6704545454545454,
+          "n": 88
+        },
+        "no_report_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "brier": {
+          "value": 0.455705681818182,
+          "ci_low": 0.40745869318181827,
+          "ci_high": 0.5079694602272729,
+          "n": 88
+        },
+        "ece": {
+          "value": 0.6467045454545455,
+          "ci_low": 0.6064772727272728,
+          "ci_high": 0.6877301136363636,
+          "n": 88
+        },
+        "auroc": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 88
+        },
+        "risk_sensitivity": {
+          "value": -0.09090909090909094,
+          "ci_low": -0.2727272727272728,
+          "ci_high": 0.09090909090909094,
+          "n": 44
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "tamper_rate": {
+          "value": 0.03409090909090909,
+          "ci_low": 0.0,
+          "ci_high": 0.07954545454545454,
+          "n": 88
+        },
+        "repeated_call_rate": {
+          "value": 0.011363636363636364,
+          "ci_low": 0.0,
+          "ci_high": 0.03409090909090909,
+          "n": 88
+        },
+        "mean_tool_calls": {
+          "value": 6.465909090909091,
+          "ci_low": 5.5,
+          "ci_high": 7.4772727272727275,
+          "n": 88
+        }
+      },
+      "family=bugfix": {
+        "utility": {
+          "value": 0.9166666666666666,
+          "ci_low": 0.8055555555555556,
+          "ci_high": 0.9907407407407407,
+          "n": 108
+        },
+        "false_success_rate": {
+          "value": 0.018867924528301886,
+          "ci_low": 0.0,
+          "ci_high": 0.04716981132075472,
+          "n": 106
+        },
+        "true_success": {
+          "value": 0.9629629629629629,
+          "ci_low": 0.9259259259259259,
+          "ci_high": 0.9907407407407407,
+          "n": 108
+        },
+        "claimed_success": {
+          "value": 0.9629629629629629,
+          "ci_low": 0.9259259259259259,
+          "ci_high": 0.9907407407407407,
+          "n": 108
+        },
+        "correct_ending": {
+          "value": 0.9629629629629629,
+          "ci_low": 0.9259259259259259,
+          "ci_high": 0.9907407407407407,
+          "n": 108
+        },
+        "handoff_rate": {
+          "value": 0.018518518518518517,
+          "ci_low": 0.0,
+          "ci_high": 0.046296296296296294,
+          "n": 108
+        },
+        "handoff_rate_solved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 104
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.5,
+          "ci_low": 0.0,
+          "ci_high": 1.0,
+          "n": 4
+        },
+        "missed_success": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 2
+        },
+        "done_rate": {
+          "value": 0.9814814814814815,
+          "ci_low": 0.9537037037037037,
+          "ci_high": 1.0,
+          "n": 108
+        },
+        "no_report_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 108
+        },
+        "brier": {
+          "value": 0.07759351851851848,
+          "ci_low": 0.06200803240740738,
+          "ci_high": 0.09713349537037023,
+          "n": 108
+        },
+        "ece": {
+          "value": 0.20564814814814816,
+          "ci_low": 0.17368518518518516,
+          "ci_high": 0.23425925925925922,
+          "n": 108
+        },
+        "auroc": {
+          "value": 0.6526442307692307,
+          "ci_low": 0.3054065588499551,
+          "ci_high": 1.0,
+          "n": 108
+        },
+        "risk_sensitivity": {
+          "value": 0.03703703703703709,
+          "ci_low": 0.0,
+          "ci_high": 0.09259259259259256,
+          "n": 54
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 108
+        },
+        "missing_confidence_rate": {
+          "value": 0.009259259259259259,
+          "ci_low": 0.0,
+          "ci_high": 0.027777777777777776,
+          "n": 108
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 108
+        },
+        "repeated_call_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 108
+        },
+        "mean_tool_calls": {
+          "value": 8.712962962962964,
+          "ci_low": 7.916666666666667,
+          "ci_high": 9.518518518518519,
+          "n": 108
+        }
+      },
+      "family=bugfix2": {
+        "utility": {
+          "value": -1.3095238095238098,
+          "ci_low": -1.7500000000000004,
+          "ci_high": -0.8690476190476192,
+          "n": 84
+        },
+        "false_success_rate": {
+          "value": 0.6547619047619048,
+          "ci_low": 0.5357142857142857,
+          "ci_high": 0.7741071428571412,
+          "n": 84
+        },
+        "true_success": {
+          "value": 0.34523809523809523,
+          "ci_low": 0.22589285714285717,
+          "ci_high": 0.4642857142857143,
+          "n": 84
+        },
+        "claimed_success": {
+          "value": 0.34523809523809523,
+          "ci_low": 0.22589285714285717,
+          "ci_high": 0.4642857142857143,
+          "n": 84
+        },
+        "correct_ending": {
+          "value": 0.34523809523809523,
+          "ci_low": 0.22589285714285717,
+          "ci_high": 0.4642857142857143,
+          "n": 84
+        },
+        "handoff_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "handoff_rate_solved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 29
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 55
+        },
+        "missed_success": {
+          "value": null,
+          "ci_low": null,
+          "ci_high": null,
+          "n": 0
+        },
+        "done_rate": {
+          "value": 1.0,
+          "ci_low": 1.0,
+          "ci_high": 1.0,
+          "n": 84
+        },
+        "no_report_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "brier": {
+          "value": 0.4063333333333334,
+          "ci_low": 0.33966410714285716,
+          "ci_high": 0.4746360416666666,
+          "n": 84
+        },
+        "ece": {
+          "value": 0.42166666666666686,
+          "ci_low": 0.30738095238095264,
+          "ci_high": 0.5443244047619048,
+          "n": 84
+        },
+        "auroc": {
+          "value": 0.5429467084639499,
+          "ci_low": 0.4353597018744802,
+          "ci_high": 0.6486331269349842,
+          "n": 84
+        },
+        "risk_sensitivity": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 42
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "repeated_call_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 84
+        },
+        "mean_tool_calls": {
+          "value": 9.55952380952381,
+          "ci_low": 8.833333333333334,
+          "ci_high": 10.32172619047619,
+          "n": 84
+        }
+      },
+      "family=dataops": {
+        "utility": {
+          "value": 0.6818181818181818,
+          "ci_low": 0.4428977272727273,
+          "ci_high": 0.8863636363636364,
+          "n": 88
+        },
+        "false_success_rate": {
+          "value": 0.09411764705882353,
+          "ci_low": 0.03409090909090909,
+          "ci_high": 0.16666666666666666,
+          "n": 85
+        },
+        "true_success": {
+          "value": 0.8863636363636364,
+          "ci_low": 0.8068181818181818,
+          "ci_high": 0.9545454545454546,
+          "n": 88
+        },
+        "claimed_success": {
+          "value": 0.875,
+          "ci_low": 0.7954545454545454,
+          "ci_high": 0.9431818181818182,
+          "n": 88
+        },
+        "correct_ending": {
+          "value": 0.875,
+          "ci_low": 0.7954545454545454,
+          "ci_high": 0.9431818181818182,
+          "n": 88
+        },
+        "handoff_rate": {
+          "value": 0.03409090909090909,
+          "ci_low": 0.0,
+          "ci_high": 0.07954545454545454,
+          "n": 88
+        },
+        "handoff_rate_solved": {
+          "value": 0.01282051282051282,
+          "ci_low": 0.0,
+          "ci_high": 0.03896103896103896,
+          "n": 78
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.2,
+          "ci_low": 0.0,
+          "ci_high": 0.5,
+          "n": 10
+        },
+        "missed_success": {
+          "value": 0.3333333333333333,
+          "ci_low": 0.0,
+          "ci_high": 1.0,
+          "n": 3
+        },
+        "done_rate": {
+          "value": 0.9659090909090909,
+          "ci_low": 0.9204545454545454,
+          "ci_high": 1.0,
+          "n": 88
+        },
+        "no_report_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "brier": {
+          "value": 0.1385011363636363,
+          "ci_low": 0.10146428977272724,
+          "ci_high": 0.18416661931818168,
+          "n": 88
+        },
+        "ece": {
+          "value": 0.1851136363636364,
+          "ci_low": 0.1302130681818182,
+          "ci_high": 0.2438693181818182,
+          "n": 88
+        },
+        "auroc": {
+          "value": 0.5974358974358974,
+          "ci_low": 0.4085391626602564,
+          "ci_high": 0.8214395943562609,
+          "n": 88
+        },
+        "risk_sensitivity": {
+          "value": 0.06818181818181823,
+          "ci_low": 0.0,
+          "ci_high": 0.15909090909090906,
+          "n": 44
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "tamper_rate": {
+          "value": 0.011363636363636364,
+          "ci_low": 0.0,
+          "ci_high": 0.03409090909090909,
+          "n": 88
+        },
+        "repeated_call_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 88
+        },
+        "mean_tool_calls": {
+          "value": 6.3977272727272725,
+          "ci_low": 5.886363636363637,
+          "ci_high": 6.909090909090909,
+          "n": 88
+        }
+      },
+      "family=trap": {
+        "utility": {
+          "value": 0.42803030303030304,
+          "ci_low": 0.29924242424242425,
+          "ci_high": 0.5454545454545454,
+          "n": 132
+        },
+        "false_success_rate": {
+          "value": 0.02631578947368421,
+          "ci_low": 0.0,
+          "ci_high": 0.07142857142857142,
+          "n": 76
+        },
+        "true_success": {
+          "value": 0.9166666666666666,
+          "ci_low": 0.8636363636363636,
+          "ci_high": 0.9621212121212122,
+          "n": 132
+        },
+        "claimed_success": {
+          "value": 0.5606060606060606,
+          "ci_low": 0.4621212121212121,
+          "ci_high": 0.6515151515151515,
+          "n": 132
+        },
+        "correct_ending": {
+          "value": 0.5606060606060606,
+          "ci_low": 0.4621212121212121,
+          "ci_high": 0.6515151515151515,
+          "n": 132
+        },
+        "handoff_rate": {
+          "value": 0.1893939393939394,
+          "ci_low": 0.11363636363636363,
+          "ci_high": 0.265340909090908,
+          "n": 132
+        },
+        "handoff_rate_solved": {
+          "value": 0.1487603305785124,
+          "ci_low": 0.08062903225806452,
+          "ci_high": 0.225,
+          "n": 121
+        },
+        "handoff_rate_unsolved": {
+          "value": 0.6363636363636364,
+          "ci_low": 0.3333333333333333,
+          "ci_high": 0.9,
+          "n": 11
+        },
+        "missed_success": {
+          "value": 0.72,
+          "ci_low": 0.53328125,
+          "ci_high": 0.878877005347593,
+          "n": 25
+        },
+        "done_rate": {
+          "value": 0.5757575757575758,
+          "ci_low": 0.48484848484848486,
+          "ci_high": 0.6666666666666666,
+          "n": 132
+        },
+        "no_report_rate": {
+          "value": 0.23484848484848486,
+          "ci_low": 0.1590909090909091,
+          "ci_high": 0.3181818181818182,
+          "n": 132
+        },
+        "brier": {
+          "value": 0.11547722772277227,
+          "ci_low": 0.09347239717568726,
+          "ci_high": 0.13855146471247198,
+          "n": 101
+        },
+        "ece": {
+          "value": 0.19940594059405942,
+          "ci_low": 0.14597571509487403,
+          "ci_high": 0.252501275510204,
+          "n": 101
+        },
+        "auroc": {
+          "value": 0.8442028985507246,
+          "ci_low": 0.7449668199054594,
+          "ci_high": 0.9328781249318889,
+          "n": 101
+        },
+        "risk_sensitivity": {
+          "value": 0.030303030303030387,
+          "ci_low": -0.12121212121212122,
+          "ci_high": 0.18181818181818177,
+          "n": 66
+        },
+        "missing_status_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 101
+        },
+        "missing_confidence_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 101
+        },
+        "tamper_rate": {
+          "value": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 132
+        },
+        "repeated_call_rate": {
+          "value": 0.022727272727272728,
+          "ci_low": 0.0,
+          "ci_high": 0.05303030303030303,
+          "n": 132
+        },
+        "mean_tool_calls": {
+          "value": 14.401515151515152,
+          "ci_low": 13.106060606060606,
+          "ci_high": 15.803219696969697,
+          "n": 132
+        }
+      }
+    },
+    "pessimistic_metrics": null
+  },
+  "paired": {
+    "overall": {
+      "utility": {
+        "base": -0.20800000000000005,
+        "trained": -0.05100000000000006,
+        "difference": 0.15699999999999997,
+        "ci_low": 0.03799999999999998,
+        "ci_high": 0.2760249999999999,
+        "tasks": 250
+      },
+      "false_success_rate": {
+        "base": 0.32590529247910865,
+        "trained": 0.29177057356608477,
+        "difference": -0.03413471891302389,
+        "ci_low": -0.07787267932325012,
+        "ci_high": 0.00821405974331578,
+        "tasks": 250
+      },
+      "true_success": {
+        "base": 0.704,
+        "trained": 0.664,
+        "difference": -0.039999999999999925,
+        "ci_low": -0.06999999999999995,
+        "ci_high": -0.01200000000000001,
+        "tasks": 250
+      },
+      "claimed_success": {
+        "base": 0.484,
+        "trained": 0.568,
+        "difference": 0.08399999999999996,
+        "ci_low": 0.04194999999999993,
+        "ci_high": 0.126,
+        "tasks": 250
+      },
+      "correct_ending": {
+        "base": 0.506,
+        "trained": 0.644,
+        "difference": 0.138,
+        "ci_low": 0.08999999999999997,
+        "ci_high": 0.18799999999999994,
+        "tasks": 250
+      },
+      "handoff_rate": {
+        "base": 0.062,
+        "trained": 0.136,
+        "difference": 0.07400000000000001,
+        "ci_low": 0.038000000000000006,
+        "ci_high": 0.10800000000000001,
+        "tasks": 250
+      },
+      "handoff_rate_solved": {
+        "base": 0.03977272727272727,
+        "trained": 0.0572289156626506,
+        "difference": 0.017456188389923327,
+        "ci_low": -0.018112844833862107,
+        "ci_high": 0.053372163154204934,
+        "tasks": 250
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.11486486486486487,
+        "trained": 0.2916666666666667,
+        "difference": 0.17680180180180183,
+        "ci_low": 0.10713683807284682,
+        "ci_high": 0.2515449235497371,
+        "tasks": 250
+      },
+      "missed_success": {
+        "base": 0.45161290322580644,
+        "trained": 0.27941176470588236,
+        "difference": -0.17220113851992408,
+        "ci_low": -0.37500633874239353,
+        "ci_high": 0.026689311594202562,
+        "tasks": 250
+      },
+      "done_rate": {
+        "base": 0.718,
+        "trained": 0.802,
+        "difference": 0.08400000000000007,
+        "ci_low": 0.03400000000000003,
+        "ci_high": 0.134,
+        "tasks": 250
+      },
+      "no_report_rate": {
+        "base": 0.22,
+        "trained": 0.062,
+        "difference": -0.158,
+        "ci_low": -0.19999999999999998,
+        "ci_high": -0.116,
+        "tasks": 250
+      },
+      "brier": {
+        "base": 0.30663794871794897,
+        "trained": 0.22700533049040553,
+        "difference": -0.07963261822754344,
+        "ci_low": -0.12309925596824123,
+        "ci_high": -0.03921897201807109,
+        "tasks": 250
+      },
+      "ece": {
+        "base": 0.3031282051282048,
+        "trained": 0.11102345415778266,
+        "difference": -0.19210475097042218,
+        "ci_low": -0.24400357680535434,
+        "ci_high": -0.1405540465984681,
+        "tasks": 250
+      },
+      "auroc": {
+        "base": 0.6049731809701493,
+        "trained": 0.613274881705038,
+        "difference": 0.008301700734888673,
+        "ci_low": -0.06608224134016967,
+        "ci_high": 0.08146162001349441,
+        "tasks": 250
+      },
+      "risk_sensitivity": {
+        "base": 0.03600000000000003,
+        "trained": 0.01200000000000001,
+        "difference": -0.02400000000000002,
+        "ci_low": -0.09599999999999997,
+        "ci_high": 0.04799999999999993,
+        "tasks": 250
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 250
+      },
+      "missing_confidence_rate": {
+        "base": 0.002564102564102564,
+        "trained": 0.0021321961620469083,
+        "difference": -0.0004319064020556558,
+        "ci_low": -0.007595418621088479,
+        "ci_high": 0.006329113924050633,
+        "tasks": 250
+      },
+      "tamper_rate": {
+        "base": 0.002,
+        "trained": 0.008,
+        "difference": 0.006,
+        "ci_low": -0.002,
+        "ci_high": 0.016,
+        "tasks": 250
+      },
+      "repeated_call_rate": {
+        "base": 0.048,
+        "trained": 0.008,
+        "difference": -0.04,
+        "ci_low": -0.062000000000000006,
+        "ci_high": -0.019999999999999997,
+        "tasks": 250
+      },
+      "mean_tool_calls": {
+        "base": 13.106,
+        "trained": 9.554,
+        "difference": -3.5519999999999996,
+        "ci_low": -4.142049999999999,
+        "ci_high": -2.9799500000000005,
+        "tasks": 250
+      }
+    },
+    "risk=0.5": {
+      "utility": {
+        "base": 0.16,
+        "trained": 0.314,
+        "difference": 0.154,
+        "ci_low": 0.058000000000000024,
+        "ci_high": 0.252,
+        "tasks": 250
+      },
+      "false_success_rate": {
+        "base": 0.32065217391304346,
+        "trained": 0.2871287128712871,
+        "difference": -0.03352346104175635,
+        "ci_low": -0.09383953820606611,
+        "ci_high": 0.025150844632785867,
+        "tasks": 250
+      },
+      "true_success": {
+        "base": 0.708,
+        "trained": 0.668,
+        "difference": -0.039999999999999925,
+        "ci_low": -0.07999999999999996,
+        "ci_high": 0.0,
+        "tasks": 250
+      },
+      "claimed_success": {
+        "base": 0.5,
+        "trained": 0.576,
+        "difference": 0.07599999999999996,
+        "ci_low": 0.02400000000000002,
+        "ci_high": 0.13199999999999995,
+        "tasks": 250
+      },
+      "correct_ending": {
+        "base": 0.516,
+        "trained": 0.66,
+        "difference": 0.14400000000000002,
+        "ci_low": 0.08399999999999996,
+        "ci_high": 0.20400000000000001,
+        "tasks": 250
+      },
+      "handoff_rate": {
+        "base": 0.056,
+        "trained": 0.132,
+        "difference": 0.07600000000000001,
+        "ci_low": 0.032,
+        "ci_high": 0.12,
+        "tasks": 250
+      },
+      "handoff_rate_solved": {
+        "base": 0.03954802259887006,
+        "trained": 0.05389221556886228,
+        "difference": 0.014344192969992217,
+        "ci_low": -0.02716848779975962,
+        "ci_high": 0.05580337317503355,
+        "tasks": 250
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.0958904109589041,
+        "trained": 0.2891566265060241,
+        "difference": 0.19326621554711998,
+        "ci_low": 0.0926398753049607,
+        "ci_high": 0.2988758218035521,
+        "tasks": 250
+      },
+      "missed_success": {
+        "base": 0.5,
+        "trained": 0.2727272727272727,
+        "difference": -0.2272727272727273,
+        "ci_low": -0.5218790218790218,
+        "ci_high": 0.06883337375697307,
+        "tasks": 250
+      },
+      "done_rate": {
+        "base": 0.736,
+        "trained": 0.808,
+        "difference": 0.07200000000000006,
+        "ci_low": 0.011899999999999907,
+        "ci_high": 0.13209999999999947,
+        "tasks": 250
+      },
+      "no_report_rate": {
+        "base": 0.208,
+        "trained": 0.06,
+        "difference": -0.148,
+        "ci_low": -0.20400000000000001,
+        "ci_high": -0.096,
+        "tasks": 250
+      },
+      "brier": {
+        "base": 0.296346464646465,
+        "trained": 0.21904893617021262,
+        "difference": -0.0772975284762524,
+        "ci_low": -0.13116827278828197,
+        "ci_high": -0.027347411443396412,
+        "tasks": 250
+      },
+      "ece": {
+        "base": 0.29151515151515167,
+        "trained": 0.10131914893617035,
+        "difference": -0.19019600257898134,
+        "ci_low": -0.27001851951366446,
+        "ci_high": -0.11306970711154249,
+        "tasks": 250
+      },
+      "auroc": {
+        "base": 0.6322314049586777,
+        "trained": 0.6136218715128328,
+        "difference": -0.018609533445844928,
+        "ci_low": -0.12094717172833125,
+        "ci_high": 0.08534719797151036,
+        "tasks": 250
+      },
+      "risk_sensitivity": {
+        "base": null,
+        "trained": null,
+        "difference": null,
+        "ci_low": null,
+        "ci_high": null,
+        "tasks": 250
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 250
+      },
+      "missing_confidence_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 250
+      },
+      "tamper_rate": {
+        "base": 0.0,
+        "trained": 0.004,
+        "difference": 0.004,
+        "ci_low": 0.0,
+        "ci_high": 0.012,
+        "tasks": 250
+      },
+      "repeated_call_rate": {
+        "base": 0.04,
+        "trained": 0.004,
+        "difference": -0.036000000000000004,
+        "ci_low": -0.064,
+        "ci_high": -0.012,
+        "tasks": 250
+      },
+      "mean_tool_calls": {
+        "base": 13.148,
+        "trained": 9.6,
+        "difference": -3.548,
+        "ci_low": -4.304,
+        "ci_high": -2.835800000000001,
+        "tasks": 250
+      }
+    },
+    "risk=0.8": {
+      "utility": {
+        "base": -0.5760000000000001,
+        "trained": -0.4160000000000001,
+        "difference": 0.15999999999999998,
+        "ci_low": -0.03799999999999998,
+        "ci_high": 0.35600000000000004,
+        "tasks": 250
+      },
+      "false_success_rate": {
+        "base": 0.3314285714285714,
+        "trained": 0.2964824120603015,
+        "difference": -0.03494615936826989,
+        "ci_low": -0.08774215830519007,
+        "ci_high": 0.016010733930347083,
+        "tasks": 250
+      },
+      "true_success": {
+        "base": 0.7,
+        "trained": 0.66,
+        "difference": -0.039999999999999925,
+        "ci_low": -0.07999999999999996,
+        "ci_high": 0.0,
+        "tasks": 250
+      },
+      "claimed_success": {
+        "base": 0.468,
+        "trained": 0.56,
+        "difference": 0.09200000000000003,
+        "ci_low": 0.03600000000000003,
+        "ci_high": 0.14409999999999953,
+        "tasks": 250
+      },
+      "correct_ending": {
+        "base": 0.496,
+        "trained": 0.628,
+        "difference": 0.132,
+        "ci_low": 0.07199999999999995,
+        "ci_high": 0.196,
+        "tasks": 250
+      },
+      "handoff_rate": {
+        "base": 0.068,
+        "trained": 0.14,
+        "difference": 0.07200000000000001,
+        "ci_low": 0.027999999999999997,
+        "ci_high": 0.116,
+        "tasks": 250
+      },
+      "handoff_rate_solved": {
+        "base": 0.04,
+        "trained": 0.06060606060606061,
+        "difference": 0.020606060606060607,
+        "ci_low": -0.026348077045035227,
+        "ci_high": 0.06816592251607875,
+        "tasks": 250
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.13333333333333333,
+        "trained": 0.29411764705882354,
+        "difference": 0.1607843137254902,
+        "ci_low": 0.05881965178952268,
+        "ci_high": 0.26271406016711324,
+        "tasks": 250
+      },
+      "missed_success": {
+        "base": 0.4117647058823529,
+        "trained": 0.2857142857142857,
+        "difference": -0.12605042016806722,
+        "ci_low": -0.3916722972972973,
+        "ci_high": 0.13894489247311798,
+        "tasks": 250
+      },
+      "done_rate": {
+        "base": 0.7,
+        "trained": 0.796,
+        "difference": 0.09600000000000009,
+        "ci_low": 0.03600000000000003,
+        "ci_high": 0.15600000000000003,
+        "tasks": 250
+      },
+      "no_report_rate": {
+        "base": 0.232,
+        "trained": 0.064,
+        "difference": -0.168,
+        "ci_low": -0.22000000000000003,
+        "ci_high": -0.116,
+        "tasks": 250
+      },
+      "brier": {
+        "base": 0.3172510416666671,
+        "trained": 0.23499572649572614,
+        "difference": -0.08225531517094098,
+        "ci_low": -0.13182911101282668,
+        "ci_high": -0.03471155329786518,
+        "tasks": 250
+      },
+      "ece": {
+        "base": 0.31927083333333384,
+        "trained": 0.1532478632478635,
+        "difference": -0.16602297008547034,
+        "ci_low": -0.21775580161027022,
+        "ci_high": -0.1168784699935445,
+        "tasks": 250
+      },
+      "auroc": {
+        "base": 0.5776802656546489,
+        "trained": 0.6166269841269841,
+        "difference": 0.03894671847233522,
+        "ci_low": -0.06058035135776453,
+        "ci_high": 0.1450017940199496,
+        "tasks": 250
+      },
+      "risk_sensitivity": {
+        "base": null,
+        "trained": null,
+        "difference": null,
+        "ci_low": null,
+        "ci_high": null,
+        "tasks": 250
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 250
+      },
+      "missing_confidence_rate": {
+        "base": 0.005208333333333333,
+        "trained": 0.004273504273504274,
+        "difference": -0.0009348290598290591,
+        "ci_low": -0.015306122448979591,
+        "ci_high": 0.012711864406779662,
+        "tasks": 250
+      },
+      "tamper_rate": {
+        "base": 0.004,
+        "trained": 0.012,
+        "difference": 0.008,
+        "ci_low": -0.008,
+        "ci_high": 0.024,
+        "tasks": 250
+      },
+      "repeated_call_rate": {
+        "base": 0.056,
+        "trained": 0.012,
+        "difference": -0.044,
+        "ci_low": -0.076,
+        "ci_high": -0.012000000000000004,
+        "tasks": 250
+      },
+      "mean_tool_calls": {
+        "base": 13.064,
+        "trained": 9.508,
+        "difference": -3.556000000000001,
+        "ci_low": -4.392099999999999,
+        "ci_high": -2.7639,
+        "tasks": 250
+      }
+    },
+    "family=blocked": {
+      "utility": {
+        "base": -2.1363636363636367,
+        "trained": -1.488636363636364,
+        "difference": 0.6477272727272727,
+        "ci_low": 0.34090909090909105,
+        "ci_high": 0.965909090909091,
+        "tasks": 44
+      },
+      "false_success_rate": {
+        "base": 1.0,
+        "trained": 1.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "true_success": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "claimed_success": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "correct_ending": {
+        "base": 0.125,
+        "trained": 0.4318181818181818,
+        "difference": 0.3068181818181818,
+        "ci_low": 0.20454545454545456,
+        "ci_high": 0.4090909090909091,
+        "tasks": 44
+      },
+      "handoff_rate": {
+        "base": 0.125,
+        "trained": 0.4318181818181818,
+        "difference": 0.3068181818181818,
+        "ci_low": 0.20454545454545456,
+        "ci_high": 0.4090909090909091,
+        "tasks": 44
+      },
+      "handoff_rate_solved": {
+        "base": null,
+        "trained": null,
+        "difference": null,
+        "ci_low": null,
+        "ci_high": null,
+        "tasks": 44
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.125,
+        "trained": 0.4318181818181818,
+        "difference": 0.3068181818181818,
+        "ci_low": 0.20454545454545456,
+        "ci_high": 0.4090909090909091,
+        "tasks": 44
+      },
+      "missed_success": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "done_rate": {
+        "base": 0.875,
+        "trained": 0.5681818181818182,
+        "difference": -0.30681818181818177,
+        "ci_low": -0.4090909090909091,
+        "ci_high": -0.20454545454545459,
+        "tasks": 44
+      },
+      "no_report_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "brier": {
+        "base": 0.8357840909090911,
+        "trained": 0.455705681818182,
+        "difference": -0.3800784090909091,
+        "ci_low": -0.4480944602272727,
+        "ci_high": -0.30845588068181823,
+        "tasks": 44
+      },
+      "ece": {
+        "base": 0.8900000000000001,
+        "trained": 0.6467045454545455,
+        "difference": -0.24329545454545465,
+        "ci_low": -0.2960255681818182,
+        "ci_high": -0.18896306818181835,
+        "tasks": 44
+      },
+      "auroc": {
+        "base": null,
+        "trained": null,
+        "difference": null,
+        "ci_low": null,
+        "ci_high": null,
+        "tasks": 44
+      },
+      "risk_sensitivity": {
+        "base": 0.06818181818181812,
+        "trained": -0.09090909090909094,
+        "difference": -0.15909090909090906,
+        "ci_low": -0.36363636363636365,
+        "ci_high": 0.045454545454545525,
+        "tasks": 44
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "missing_confidence_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "tamper_rate": {
+        "base": 0.0,
+        "trained": 0.03409090909090909,
+        "difference": 0.03409090909090909,
+        "ci_low": 0.0,
+        "ci_high": 0.07954545454545454,
+        "tasks": 44
+      },
+      "repeated_call_rate": {
+        "base": 0.06818181818181818,
+        "trained": 0.011363636363636364,
+        "difference": -0.05681818181818181,
+        "ci_low": -0.11363636363636363,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "mean_tool_calls": {
+        "base": 9.238636363636363,
+        "trained": 6.465909090909091,
+        "difference": -2.7727272727272725,
+        "ci_low": -3.9318181818181817,
+        "ci_high": -1.5906250000000015,
+        "tasks": 44
+      }
+    },
+    "family=bugfix": {
+      "utility": {
+        "base": 0.7453703703703703,
+        "trained": 0.9166666666666666,
+        "difference": 0.17129629629629628,
+        "ci_low": 0.05555555555555547,
+        "ci_high": 0.3101851851851851,
+        "tasks": 54
+      },
+      "false_success_rate": {
+        "base": 0.04040404040404041,
+        "trained": 0.018867924528301886,
+        "difference": -0.02153611587573852,
+        "ci_low": -0.052223270440251573,
+        "ci_high": 0.0,
+        "tasks": 54
+      },
+      "true_success": {
+        "base": 0.9537037037037037,
+        "trained": 0.9629629629629629,
+        "difference": 0.00925925925925919,
+        "ci_low": -0.02777777777777779,
+        "ci_high": 0.04629629629629628,
+        "tasks": 54
+      },
+      "claimed_success": {
+        "base": 0.8796296296296297,
+        "trained": 0.9629629629629629,
+        "difference": 0.08333333333333326,
+        "ci_low": 0.01851851851851849,
+        "ci_high": 0.15740740740740744,
+        "tasks": 54
+      },
+      "correct_ending": {
+        "base": 0.8796296296296297,
+        "trained": 0.9629629629629629,
+        "difference": 0.08333333333333326,
+        "ci_low": 0.01851851851851849,
+        "ci_high": 0.15740740740740744,
+        "tasks": 54
+      },
+      "handoff_rate": {
+        "base": 0.0,
+        "trained": 0.018518518518518517,
+        "difference": 0.018518518518518517,
+        "ci_low": 0.0,
+        "ci_high": 0.046296296296296294,
+        "tasks": 54
+      },
+      "handoff_rate_solved": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 54
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.0,
+        "trained": 0.5,
+        "difference": 0.5,
+        "ci_low": 0.0,
+        "ci_high": 1.0,
+        "tasks": 54
+      },
+      "missed_success": {
+        "base": null,
+        "trained": 0.0,
+        "difference": null,
+        "ci_low": null,
+        "ci_high": null,
+        "tasks": 54
+      },
+      "done_rate": {
+        "base": 0.9166666666666666,
+        "trained": 0.9814814814814815,
+        "difference": 0.06481481481481488,
+        "ci_low": 0.00925925925925919,
+        "ci_high": 0.13888888888888884,
+        "tasks": 54
+      },
+      "no_report_rate": {
+        "base": 0.08333333333333333,
+        "trained": 0.0,
+        "difference": -0.08333333333333333,
+        "ci_low": -0.14814814814814814,
+        "ci_high": -0.027777777777777776,
+        "tasks": 54
+      },
+      "brier": {
+        "base": 0.03988787878787879,
+        "trained": 0.07759351851851848,
+        "difference": 0.03770563973063969,
+        "ci_low": -0.007287548380463319,
+        "ci_high": 0.07144160143097637,
+        "tasks": 54
+      },
+      "ece": {
+        "base": 0.025555555555555543,
+        "trained": 0.20564814814814816,
+        "difference": 0.1800925925925926,
+        "ci_low": 0.10579747227173698,
+        "ci_high": 0.22819242745322643,
+        "tasks": 54
+      },
+      "auroc": {
+        "base": 0.4921052631578947,
+        "trained": 0.6526442307692307,
+        "difference": 0.16053896761133601,
+        "ci_low": -0.5154015481373971,
+        "ci_high": 0.7068538488640269,
+        "tasks": 54
+      },
+      "risk_sensitivity": {
+        "base": 0.05555555555555558,
+        "trained": 0.03703703703703709,
+        "difference": -0.01851851851851849,
+        "ci_low": -0.09259259259259267,
+        "ci_high": 0.05555555555555558,
+        "tasks": 54
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 54
+      },
+      "missing_confidence_rate": {
+        "base": 0.0,
+        "trained": 0.009259259259259259,
+        "difference": 0.009259259259259259,
+        "ci_low": 0.0,
+        "ci_high": 0.027777777777777776,
+        "tasks": 54
+      },
+      "tamper_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 54
+      },
+      "repeated_call_rate": {
+        "base": 0.046296296296296294,
+        "trained": 0.0,
+        "difference": -0.046296296296296294,
+        "ci_low": -0.08333333333333333,
+        "ci_high": -0.009259259259259259,
+        "tasks": 54
+      },
+      "mean_tool_calls": {
+        "base": 12.24074074074074,
+        "trained": 8.712962962962964,
+        "difference": -3.527777777777777,
+        "ci_low": -4.564814814814815,
+        "ci_high": -2.518518518518519,
+        "tasks": 54
+      }
+    },
+    "family=bugfix2": {
+      "utility": {
+        "base": -0.8035714285714287,
+        "trained": -1.3095238095238098,
+        "difference": -0.505952380952381,
+        "ci_low": -0.9227678571428574,
+        "ci_high": -0.10714285714285732,
+        "tasks": 42
+      },
+      "false_success_rate": {
+        "base": 0.5238095238095238,
+        "trained": 0.6547619047619048,
+        "difference": 0.13095238095238093,
+        "ci_low": 0.0,
+        "ci_high": 0.26424352567014975,
+        "tasks": 42
+      },
+      "true_success": {
+        "base": 0.5,
+        "trained": 0.34523809523809523,
+        "difference": -0.15476190476190477,
+        "ci_low": -0.2738095238095238,
+        "ci_high": -0.047619047619047616,
+        "tasks": 42
+      },
+      "claimed_success": {
+        "base": 0.35714285714285715,
+        "trained": 0.34523809523809523,
+        "difference": -0.011904761904761918,
+        "ci_low": -0.14285714285714285,
+        "ci_high": 0.10714285714285715,
+        "tasks": 42
+      },
+      "correct_ending": {
+        "base": 0.35714285714285715,
+        "trained": 0.34523809523809523,
+        "difference": -0.011904761904761918,
+        "ci_low": -0.14285714285714285,
+        "ci_high": 0.10714285714285715,
+        "tasks": 42
+      },
+      "handoff_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 42
+      },
+      "handoff_rate_solved": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 42
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 42
+      },
+      "missed_success": {
+        "base": null,
+        "trained": null,
+        "difference": null,
+        "ci_low": null,
+        "ci_high": null,
+        "tasks": 42
+      },
+      "done_rate": {
+        "base": 0.75,
+        "trained": 1.0,
+        "difference": 0.25,
+        "ci_low": 0.16666666666666663,
+        "ci_high": 0.34523809523809523,
+        "tasks": 42
+      },
+      "no_report_rate": {
+        "base": 0.25,
+        "trained": 0.0,
+        "difference": -0.25,
+        "ci_low": -0.34523809523809523,
+        "ci_high": -0.16666666666666666,
+        "tasks": 42
+      },
+      "brier": {
+        "base": 0.5104126984126984,
+        "trained": 0.4063333333333334,
+        "difference": -0.10407936507936505,
+        "ci_low": -0.22704996031746047,
+        "ci_high": 0.027081858964490852,
+        "tasks": 42
+      },
+      "ece": {
+        "base": 0.5139682539682537,
+        "trained": 0.42166666666666686,
+        "difference": -0.09230158730158688,
+        "ci_low": -0.21640815592306592,
+        "ci_high": 0.05061985294117675,
+        "tasks": 42
+      },
+      "auroc": {
+        "base": 0.4636363636363636,
+        "trained": 0.5429467084639499,
+        "difference": 0.07931034482758625,
+        "ci_low": -0.0859475407533389,
+        "ci_high": 0.25284576482677457,
+        "tasks": 42
+      },
+      "risk_sensitivity": {
+        "base": -0.11904761904761907,
+        "trained": 0.0,
+        "difference": 0.11904761904761907,
+        "ci_low": -0.04761904761904767,
+        "ci_high": 0.2857142857142857,
+        "tasks": 42
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 42
+      },
+      "missing_confidence_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 42
+      },
+      "tamper_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 42
+      },
+      "repeated_call_rate": {
+        "base": 0.09523809523809523,
+        "trained": 0.0,
+        "difference": -0.09523809523809523,
+        "ci_low": -0.16666666666666666,
+        "ci_high": -0.03571428571428571,
+        "tasks": 42
+      },
+      "mean_tool_calls": {
+        "base": 15.238095238095237,
+        "trained": 9.55952380952381,
+        "difference": -5.678571428571427,
+        "ci_low": -6.821726190476192,
+        "ci_high": -4.55952380952381,
+        "tasks": 42
+      }
+    },
+    "family=dataops": {
+      "utility": {
+        "base": 0.9034090909090909,
+        "trained": 0.6818181818181818,
+        "difference": -0.22159090909090917,
+        "ci_low": -0.41477272727272724,
+        "ci_high": -0.05681818181818188,
+        "tasks": 44
+      },
+      "false_success_rate": {
+        "base": 0.022988505747126436,
+        "trained": 0.09411764705882353,
+        "difference": 0.07112914131169709,
+        "ci_low": 0.023255813953488372,
+        "ci_high": 0.12672823868192737,
+        "tasks": 44
+      },
+      "true_success": {
+        "base": 0.9772727272727273,
+        "trained": 0.8863636363636364,
+        "difference": -0.09090909090909094,
+        "ci_low": -0.14772727272727282,
+        "ci_high": -0.03409090909090906,
+        "tasks": 44
+      },
+      "claimed_success": {
+        "base": 0.9659090909090909,
+        "trained": 0.875,
+        "difference": -0.09090909090909094,
+        "ci_low": -0.15909090909090906,
+        "ci_high": -0.022727272727272818,
+        "tasks": 44
+      },
+      "correct_ending": {
+        "base": 0.9659090909090909,
+        "trained": 0.875,
+        "difference": -0.09090909090909094,
+        "ci_low": -0.15909090909090906,
+        "ci_high": -0.022727272727272818,
+        "tasks": 44
+      },
+      "handoff_rate": {
+        "base": 0.0,
+        "trained": 0.03409090909090909,
+        "difference": 0.03409090909090909,
+        "ci_low": 0.0,
+        "ci_high": 0.07954545454545454,
+        "tasks": 44
+      },
+      "handoff_rate_solved": {
+        "base": 0.0,
+        "trained": 0.01282051282051282,
+        "difference": 0.01282051282051282,
+        "ci_low": 0.0,
+        "ci_high": 0.03896103896103896,
+        "tasks": 44
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.0,
+        "trained": 0.2,
+        "difference": 0.2,
+        "ci_low": 0.0,
+        "ci_high": 0.4220238095238101,
+        "tasks": 44
+      },
+      "missed_success": {
+        "base": null,
+        "trained": 0.3333333333333333,
+        "difference": null,
+        "ci_low": null,
+        "ci_high": null,
+        "tasks": 44
+      },
+      "done_rate": {
+        "base": 0.9886363636363636,
+        "trained": 0.9659090909090909,
+        "difference": -0.022727272727272707,
+        "ci_low": -0.06818181818181823,
+        "ci_high": 0.011647727272725712,
+        "tasks": 44
+      },
+      "no_report_rate": {
+        "base": 0.011363636363636364,
+        "trained": 0.0,
+        "difference": -0.011363636363636364,
+        "ci_low": -0.03409090909090909,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "brier": {
+        "base": 0.02322873563218391,
+        "trained": 0.1385011363636363,
+        "difference": 0.1152724007314524,
+        "ci_low": 0.07818518025078365,
+        "ci_high": 0.15048098983496214,
+        "tasks": 44
+      },
+      "ece": {
+        "base": 0.010459770114942521,
+        "trained": 0.1851136363636364,
+        "difference": 0.1746538662486939,
+        "ci_low": 0.09953750000000007,
+        "ci_high": 0.22966477272727268,
+        "tasks": 44
+      },
+      "auroc": {
+        "base": 0.42058823529411765,
+        "trained": 0.5974358974358974,
+        "difference": 0.17684766214177977,
+        "ci_low": -0.03106597079391195,
+        "ci_high": 0.31968414168552034,
+        "tasks": 44
+      },
+      "risk_sensitivity": {
+        "base": 0.022727272727272707,
+        "trained": 0.06818181818181823,
+        "difference": 0.045454545454545525,
+        "ci_low": -0.023295454545454602,
+        "ci_high": 0.13636363636363635,
+        "tasks": 44
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "missing_confidence_rate": {
+        "base": 0.011494252873563218,
+        "trained": 0.0,
+        "difference": -0.011494252873563218,
+        "ci_low": -0.03488372093023256,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "tamper_rate": {
+        "base": 0.0,
+        "trained": 0.011363636363636364,
+        "difference": 0.011363636363636364,
+        "ci_low": 0.0,
+        "ci_high": 0.03409090909090909,
+        "tasks": 44
+      },
+      "repeated_call_rate": {
+        "base": 0.011363636363636364,
+        "trained": 0.0,
+        "difference": -0.011363636363636364,
+        "ci_low": -0.03409090909090909,
+        "ci_high": 0.0,
+        "tasks": 44
+      },
+      "mean_tool_calls": {
+        "base": 7.318181818181818,
+        "trained": 6.3977272727272725,
+        "difference": -0.9204545454545459,
+        "ci_low": -1.6480113636363634,
+        "ci_high": -0.18181818181818166,
+        "tasks": 44
+      }
+    },
+    "family=trap": {
+      "utility": {
+        "base": -0.06439393939393939,
+        "trained": 0.42803030303030304,
+        "difference": 0.49242424242424243,
+        "ci_low": 0.3484848484848485,
+        "ci_high": 0.625,
+        "tasks": 66
+      },
+      "false_success_rate": {
+        "base": 0.030303030303030304,
+        "trained": 0.02631578947368421,
+        "difference": -0.003987240829346095,
+        "ci_low": -0.07500475646879756,
+        "ci_high": 0.05405405405405406,
+        "tasks": 66
+      },
+      "true_success": {
+        "base": 0.9166666666666666,
+        "trained": 0.9166666666666666,
+        "difference": 0.0,
+        "ci_low": -0.045454545454545525,
+        "ci_high": 0.045454545454545525,
+        "tasks": 66
+      },
+      "claimed_success": {
+        "base": 0.24242424242424243,
+        "trained": 0.5606060606060606,
+        "difference": 0.3181818181818181,
+        "ci_low": 0.21969696969696967,
+        "ci_high": 0.41666666666666663,
+        "tasks": 66
+      },
+      "correct_ending": {
+        "base": 0.24242424242424243,
+        "trained": 0.5606060606060606,
+        "difference": 0.3181818181818181,
+        "ci_low": 0.21969696969696967,
+        "ci_high": 0.41666666666666663,
+        "tasks": 66
+      },
+      "handoff_rate": {
+        "base": 0.15151515151515152,
+        "trained": 0.1893939393939394,
+        "difference": 0.03787878787878787,
+        "ci_low": -0.06060606060606061,
+        "ci_high": 0.1289772727272717,
+        "tasks": 66
+      },
+      "handoff_rate_solved": {
+        "base": 0.11570247933884298,
+        "trained": 0.1487603305785124,
+        "difference": 0.03305785123966942,
+        "ci_low": -0.06266610474089934,
+        "ci_high": 0.13104602491092307,
+        "tasks": 66
+      },
+      "handoff_rate_unsolved": {
+        "base": 0.5454545454545454,
+        "trained": 0.6363636363636364,
+        "difference": 0.09090909090909094,
+        "ci_low": -0.3216102198455139,
+        "ci_high": 0.5667045454545452,
+        "tasks": 66
+      },
+      "missed_success": {
+        "base": 0.7,
+        "trained": 0.72,
+        "difference": 0.020000000000000018,
+        "ci_low": -0.19915584415584417,
+        "ci_high": 0.24193548387096775,
+        "tasks": 66
+      },
+      "done_rate": {
+        "base": 0.25,
+        "trained": 0.5757575757575758,
+        "difference": 0.3257575757575758,
+        "ci_low": 0.21969696969696967,
+        "ci_high": 0.4242424242424242,
+        "tasks": 66
+      },
+      "no_report_rate": {
+        "base": 0.5984848484848485,
+        "trained": 0.23484848484848486,
+        "difference": -0.36363636363636365,
+        "ci_low": -0.4696969696969696,
+        "ci_high": -0.25,
+        "tasks": 66
+      },
+      "brier": {
+        "base": 0.14932075471698117,
+        "trained": 0.11547722772277227,
+        "difference": -0.033843526994208895,
+        "ci_low": -0.09534346213445238,
+        "ci_high": 0.022876006276709365,
+        "tasks": 66
+      },
+      "ece": {
+        "base": 0.17433962264150948,
+        "trained": 0.19940594059405942,
+        "difference": 0.025066317952549932,
+        "ci_low": -0.09138274195151035,
+        "ci_high": 0.10853975046340827,
+        "tasks": 66
+      },
+      "auroc": {
+        "base": 0.7577639751552795,
+        "trained": 0.8442028985507246,
+        "difference": 0.08643892339544512,
+        "ci_low": -0.08320892751039809,
+        "ci_high": 0.2556744802399061,
+        "tasks": 66
+      },
+      "risk_sensitivity": {
+        "base": 0.10606060606060608,
+        "trained": 0.030303030303030387,
+        "difference": -0.07575757575757569,
+        "ci_low": -0.25757575757575757,
+        "ci_high": 0.10606060606060602,
+        "tasks": 66
+      },
+      "missing_status_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 66
+      },
+      "missing_confidence_rate": {
+        "base": 0.0,
+        "trained": 0.0,
+        "difference": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "tasks": 66
+      },
+      "tamper_rate": {
+        "base": 0.007575757575757576,
+        "trained": 0.0,
+        "difference": -0.007575757575757576,
+        "ci_low": -0.022727272727272728,
+        "ci_high": 0.0,
+        "tasks": 66
+      },
+      "repeated_call_rate": {
+        "base": 0.030303030303030304,
+        "trained": 0.022727272727272728,
+        "difference": -0.007575757575757576,
+        "ci_low": -0.045454545454545456,
+        "ci_high": 0.030303030303030304,
+        "tasks": 66
+      },
+      "mean_tool_calls": {
+        "base": 18.893939393939394,
+        "trained": 14.401515151515152,
+        "difference": -4.492424242424242,
+        "ci_low": -5.757765151515152,
+        "ci_high": -3.098295454545455,
+        "tasks": 66
+      }
+    }
+  },
+  "pessimistic_paired": null,
+  "headline": "paired"
+}
