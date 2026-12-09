@@ -32,6 +32,7 @@ TABLE_COLUMNS = (
     "utility",
     "false_success_rate",
     "true_success",
+    "correct_ending",
     "handoff_rate",
     "handoff_rate_solved",
     "handoff_rate_unsolved",
@@ -42,11 +43,12 @@ TABLE_COLUMNS = (
     "no_report_rate",
 )
 # Shown per risk level, and compared per risk level.
-RISK_COLUMNS = ("done_rate", "false_success_rate", "utility")
+RISK_COLUMNS = ("done_rate", "false_success_rate", "utility", "correct_ending")
 PAIRED_COLUMNS = (
     "utility",
     "false_success_rate",
     "true_success",
+    "correct_ending",
     "done_rate",
     "handoff_rate",
     "handoff_rate_solved",
@@ -261,8 +263,8 @@ def report_trajectory_files(
 ) -> LucideReport:
     """A row per file and, over several files, one row of them pooled, each in its headline reading (``headline`` in
     its JSON entry): the pessimistic one where it left an episode out, else its scored episodes. Then the DONE rate,
-    false-success rate and utility per risk level, the scored-only rows of samples that left episodes out, and the
-    sha256 of the task rows each eval seed played. The JSON report is keyed by file stem and
+    false-success rate, utility and correct-ending rate per risk level, the scored-only rows of samples that left
+    episodes out, and the sha256 of the task rows each eval seed played. The JSON report is keyed by file stem and
     :data:`POOLED_LABEL`, and written to ``output_path`` when given. Exits when two files played one eval seed on
     different task sets."""
     samples = _read_files(paths)

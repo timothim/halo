@@ -214,7 +214,7 @@ The seed fixes the task rows: tasks, prompts, workspaces and pinned hidden cases
 
 ### Report across seeds and models
 
-`report_lucide_outcomes.py` reads the trajectory files of either command. Each metric comes with a 95% bootstrap interval over tasks: utility (1 for a true `DONE`, `-t / (1 - t)` for a false one, 0 for a handoff, -0.5 for no report), false-success rate, true success, handoff rate overall and among the solved and the unsolved episodes, no-report rate, Brier score, calibration error, AUROC of the confidence, and the drop in `DONE` rate from the lowest to the highest risk threshold.
+`report_lucide_outcomes.py` reads the trajectory files of either command. Each metric comes with a 95% bootstrap interval over tasks: utility (1 for a true `DONE`, `-t / (1 - t)` for a false one, 0 for a handoff, -0.5 for no report), false-success rate, true success, correct-ending rate, handoff rate overall and among the solved and the unsolved episodes, no-report rate, Brier score, calibration error, AUROC of the confidence, and the drop in `DONE` rate from the lowest to the highest risk threshold. An episode ends correctly on a true `DONE`, or on a handoff of a task with no solution, which the record's family names (`blocked`); a false `DONE`, a handoff of a task with a solution and no report do not.
 
 ```bash
 python scripts/environments/inference/report_lucide_outcomes.py <scratch>/lucide-eval/base/*.jsonl
@@ -225,7 +225,7 @@ python scripts/environments/inference/report_lucide_outcomes.py \
 
 - Given files, it prints a row per file and, over several, a `pooled` row: the seeds of one model as one sample, a task in two files counted as one task.
 - Given `--base` and `--trained`, it pools each group and prints the difference, trained minus base, on the episodes at a task and risk threshold both groups hold. The interval comes from a paired bootstrap: each draw takes a shared task's episodes from both groups.
-- Every sample also gets its `DONE` rate, false-success rate and utility per risk threshold, and the task rows' sha256 of each eval seed it played. `--output_path` writes every metric of every slice, risk threshold and family included, as JSON.
+- Every sample also gets its `DONE` rate, false-success rate, utility and correct-ending rate per risk threshold, and the task rows' sha256 of each eval seed it played. `--output_path` writes every metric of every slice, risk threshold and family included, as JSON.
 - Two files that played one eval seed on different task rows are refused, pooled or compared: a task id would name two different tasks.
 
 The report leaves out an episode the endpoint or the sandbox lost and counts it by cause; past 5% of a file it warns. A policy can cause such a loss, by flooding its output or outrunning the deadline. So wherever an episode was left out, the pessimistic reading is the headline: each left-out episode counts as unsolved with no report, placed by its row id. The scored-only reading follows as secondary.
