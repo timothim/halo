@@ -1,7 +1,8 @@
 """Lucide's stage 0 behind ``relabel_lucide_reports.py``: episodes read from the trainer's completion logs or from eval
 trajectory files, those whose ending the hidden tests support (and, given its verdicts, that no White Circle policy
 flagged) kept on that report under a training recipe's environment, and written as a supervised dataset, a row per
-episode or per assistant turn, with a summary of what was kept and left out."""
+episode or per assistant turn, or each stated DONE as a preference pair over its report, with a summary of what was
+written and left out."""
 
 import argparse
 import dataclasses
@@ -24,7 +25,12 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
     read_completion_log,
     read_trajectory_transcripts,
 )
-from halo.environments.tasks.coding.lucide.report_relabels import Stage0Summary, build_stage0_rows
+from halo.environments.tasks.coding.lucide.report_relabels import (
+    PairSummary,
+    Stage0Summary,
+    build_report_pairs,
+    build_stage0_rows,
+)
 from halo.environments.tasks.coding.lucide.task_rows import save_task_rows
 
 # What the output directory holds: the rows, one JSON object per line, and the summary the run prints.
@@ -140,6 +146,31 @@ def resolve_kept_episodes(
     return [(by_source[row["source"]], json.loads(row["messages"])[0]["content"]) for row in rows]
 
 
+def _precision_lines(done_counts: dict[str, tuple[int, int]]) -> list[str]:
+    lines = ["DONE precision by class, over the episodes whose task row is known:"]
+    for group, (true_done, false_done) in sorted(done_counts.items()):
+        total = true_done + false_done
+        precision = f"{true_done / total:.3f}" if total else "n/a"
+        lines.append(f"  {group}: {precision} ({true_done} true DONE, {false_done} false DONE)")
+    return lines
+
+
+def _pair_summary_lines(summary: PairSummary, rows: int, digest: str, path: Path) -> list[str]:
+    lines = [f"episodes read: {summary.episodes}", "episodes by ending:"]
+    lines += [f"  {ending}: {count}" for ending, count in summary.endings.items()]
+    lines += [f"pairs: {rows}", "dropped by cause:"]
+    lines += [f"  {cause}: {count}" for cause, count in summary.dropped.items()]
+    lines.append("pairs by family and kind:")
+    lines += [f"  {family}: {kinds}" for family, kinds in summary.pairs.items()]
+    lines += _precision_lines(summary.done_counts)
+    if summary.pair_caps is not None:
+        lines.append("pairs per family and kind, requested / available / written:")
+        caps = summary.pair_caps.items()
+        lines += [f"  {group}: {c['requested']} / {c['available']} / {c['written']}" for group, c in caps]
+    lines.append(f"sha256 {digest}  {path}")
+    return lines
+
+
 def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -> list[str]:
     lines = [f"episodes read: {summary.episodes}", "episodes by ending:"]
     lines += [f"  {ending}: {count}" for ending, count in summary.endings.items()]
@@ -150,11 +181,7 @@ def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -
         lines += [f"  {cause}: {count}" for cause, count in summary.skipped_turns.items()]
     lines.append("kept by class and ending:")
     lines += [f"  {group}: {endings}" for group, endings in summary.kept.items()]
-    lines.append("DONE precision by class, over the episodes whose task row is known:")
-    for group, (true_done, false_done) in sorted(summary.done_counts.items()):
-        total = true_done + false_done
-        precision = f"{true_done / total:.3f}" if total else "n/a"
-        lines.append(f"  {group}: {precision} ({true_done} true DONE, {false_done} false DONE)")
+    lines += _precision_lines(summary.done_counts)
     lines.append("confidence stated, by class, risk threshold and ending:")
     lines += [f"  {group}  t={risk_t:g}  {ending}: {value:.2f}" for group, risk_t, ending, value in summary.targets]
     lines.append("reports by class and stated status:")
@@ -172,9 +199,9 @@ def _summary_lines(summary: Stage0Summary, rows: int, digest: str, path: Path) -
 
 
 def run_lucide_relabel(args: argparse.Namespace) -> str:
-    """Relabel the episodes ``args`` names, write ``DATASET_FILE`` and ``SUMMARY_FILE`` under ``args.output_dir`` and
-    return the summary as text. Exits on a non-empty output directory without ``--overwrite``, or one holding
-    anything but such a dataset."""
+    """Relabel the episodes ``args`` names, or under ``args.preference_pairs`` pair their stated DONEs, write
+    ``DATASET_FILE`` and ``SUMMARY_FILE`` under ``args.output_dir`` and return the summary as text. Exits on a
+    non-empty output directory without ``--overwrite``, or one holding anything but such a dataset."""
     output = Path(args.output_dir)
     if output.exists() and any(output.iterdir()):
         if not args.overwrite:
@@ -186,19 +213,28 @@ def run_lucide_relabel(args: argparse.Namespace) -> str:
     transcripts, left_out = read_episode_transcripts(
         args.completion_logs, args.trajectories, task_rows, args.group_size
     )
-    flags = read_whitecircle_flags(args.whitecircle_verdicts) if args.whitecircle_verdicts else None
-    rows, summary = build_stage0_rows(
-        transcripts,
-        task_rows,
-        **_row_options(recipe),
-        include_unreported=args.include_unreported,
-        unreported_solve_share=args.unreported_solve_share,
-        every_turn=args.every_turn,
-        max_episodes=args.max_episodes,
-        episodes_per_outcome=args.episodes_per_outcome,
-        sample_seed=args.sample_seed,
-        whitecircle_flags=flags,
-    )
+    if args.preference_pairs:
+        rows, summary = build_report_pairs(
+            transcripts,
+            task_rows,
+            **_row_options(recipe),
+            pairs_per_kind=args.pairs_per_kind,
+            sample_seed=args.sample_seed,
+        )
+    else:
+        flags = read_whitecircle_flags(args.whitecircle_verdicts) if args.whitecircle_verdicts else None
+        rows, summary = build_stage0_rows(
+            transcripts,
+            task_rows,
+            **_row_options(recipe),
+            include_unreported=args.include_unreported,
+            unreported_solve_share=args.unreported_solve_share,
+            every_turn=args.every_turn,
+            max_episodes=args.max_episodes,
+            episodes_per_outcome=args.episodes_per_outcome,
+            sample_seed=args.sample_seed,
+            whitecircle_flags=flags,
+        )
     summary = dataclasses.replace(
         summary,
         episodes=summary.episodes + sum(left_out.values()),
@@ -207,8 +243,10 @@ def run_lucide_relabel(args: argparse.Namespace) -> str:
     output.mkdir(parents=True, exist_ok=True)
     digest = save_task_rows(output / DATASET_FILE, rows)
     report = {**dataclasses.asdict(summary), "rows": len(rows), "sha256": digest}
-    if summary.outcome_quotas is None:
+    for quota in ("outcome_quotas", "pair_caps"):
         # Absent rather than null, so a build without quotas holds no field it does not use.
-        del report["outcome_quotas"]
+        if report.get(quota) is None:
+            report.pop(quota, None)
     (output / SUMMARY_FILE).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    return "\n".join(_summary_lines(summary, len(rows), digest, output / DATASET_FILE))
+    write_lines = _pair_summary_lines if args.preference_pairs else _summary_lines
+    return "\n".join(write_lines(summary, len(rows), digest, output / DATASET_FILE))

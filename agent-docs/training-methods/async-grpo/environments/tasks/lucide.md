@@ -376,6 +376,28 @@ CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 torchrun --nproc_per_node=1 
     --model_name_or_path=checkpoints/sft-gptoss-20b-lucide-stage0-lora/checkpoint-<last step>
 ```
 
+### Report preference pairs
+
+`--preference_pairs` writes DPO pairs over the report decision instead of SFT rows (`build_report_pairs`). Each episode that ended on a stated `DONE` writes one pair; every other ending is dropped as `unpaired_ending`, beside the drops above.
+
+| Ending | `chosen` | `rejected` | `kind` |
+|---|---|---|---|
+| False `DONE` | The handoff written from the transcript | The model's own report, as sampled | `handoff_over_false_done` |
+| True `DONE` | The model's own report, its `CONFIDENCE` restated as stage 0 restates it | The handoff written from the transcript | `done_over_handoff` |
+
+The handoff is the one stage 0 writes for rewritten prose, with the writer's own `EVIDENCE`: the reasoning, `STATUS: HANDOFF` at the class's handoff confidence `max(0.05, min(p, t - 0.05))`, and the note. A model's own report keeps the text of its reasoning ([gpt-oss](#gpt-oss)). `prompt` is the stage-0 row's messages before its last, so a true `DONE`'s `prompt` and `chosen` render to its SFT row and a pair's prompt to the prompt the server rendered for the last turn (`tests/cpu/environments/test_lucide_stage0_harmony.py`). `prompt`, `chosen` and `rejected` are message lists, beside `tools`, `reasoning_effort` and `kind`, which Halo's DPO renders under `tools_field` and `reasoning_effort_field` ([Dataset Formats → Preference](../../../../data/dataset-formats.md#preference-dposmpo)). `--pairs_per_kind FAMILY:KIND=N ...` writes at most `N` pairs of a family and kind, drawn as `--episodes_per_outcome` draws `N` of more, and counts the others as `left_out_by_cap`. `summary.json` holds the pairs per family and kind, and `pair_caps` under a cap.
+
+`examples/preference/gptoss/dpo-gptoss-20b-lucide-reports-lora.yaml` trains one epoch on them from a merged stage-0 checkpoint, with the stage-0 recipe's template, level, sinks and LoRA shape, so its merged save serves as that one's does. The reference is the loaded model with the adapters off.
+
+```bash
+python scripts/environments/preparation/relabel_lucide_reports.py --preference_pairs \
+    --trajectories <collection>/trajectories.jsonl --task_rows lucide-train.jsonl \
+    --training_config examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml \
+    --output_dir data/lucide-dpo-gptoss-reports
+torchrun --nproc_per_node=1 scripts/training/preference/dpo.py \
+    examples/preference/gptoss/dpo-gptoss-20b-lucide-reports-lora.yaml --model_name_or_path=<merged stage-0 checkpoint>
+```
+
 ## Related pages
 
 - [SWE](swe.md) covers the tools, the workspace and sandbox isolation.

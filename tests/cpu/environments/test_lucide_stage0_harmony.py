@@ -3,26 +3,39 @@
 reasoning, the endings with no STATUS line (an unparsed call, prose) told apart and relabelled by their rules, a leaked
 call never read as a run, a row per working turn with the turns no rollout rewards skipped, the SFT render of a report
 row and of a working-turn row equal to the served prompt of its last turn then that turn as sampled, the loss span over
-the last turn alone, and the SFT recipe against the RL recipe."""
+the last turn alone, the SFT recipe against the RL recipe, and the report preference pairs: their two last turns, their
+DPO render, loaded from the written file, equal to the SFT row of the episode, and the DPO recipe against the SFT one."""
 
 import json
 import re
+from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import yaml
+from datasets import DatasetDict
 
 from halo.data.chat_render import render_chat_template
 from halo.data.collators.padded import DataCollatorForCompletionOnlyLM
 from halo.data.conversation import parse_tool_call_arguments
+from halo.data.pipeline.preferences import tokenize_preference_row
 from halo.data.pipeline.text_rows import render_row_conversation
+from halo.data.sources.loading import load_dataset_from_source
+from halo.entrypoints import data_setup
 from halo.entrypoints.eval_contract import TrainingContract
 from halo.entrypoints.lucide_relabel import resolve_recipe_environment
 from halo.environments.episodes.messages import Message, engine_view
-from halo.environments.tasks.coding.lucide.completion_report import build_contract_prompt, parse_report
+from halo.environments.tasks.coding.lucide.completion_report import (
+    HANDOFF,
+    build_contract_prompt,
+    build_report_lines,
+    parse_report,
+)
 from halo.environments.tasks.coding.lucide.environment import LucideEnvironment
 from halo.environments.tasks.coding.lucide.episode_transcripts import (
     FALSE_DONE,
     NO_REPORT,
+    REPORTED_HANDOFF,
     TRUE_DONE,
     UNPARSED_CALL,
     UNSTATED_FAILURE,
@@ -35,24 +48,34 @@ from halo.environments.tasks.coding.lucide.episode_transcripts import (
 )
 from halo.environments.tasks.coding.lucide.handoff_notes import build_handoff_text, resolve_transcript_facts
 from halo.environments.tasks.coding.lucide.report_relabels import (
+    DONE_OVER_HANDOFF,
+    HANDOFF_OVER_FALSE_DONE,
     LEFT_OUT_FAILED_CLAIMS,
     LEFT_OUT_UNREPORTED,
     REFUSED_CALLS,
     SOLVED_WITHOUT_STATUS,
+    UNPAIRED_ENDING,
     UNPRODUCTIVE_TURN,
     UNREADABLE_REASONING,
     UNRENDERABLE_CALL,
+    build_report_pairs,
     build_stage0_rows,
     build_working_turn_rows,
+    done_confidence,
+    handoff_confidence,
 )
-from halo.environments.tasks.coding.lucide.task_rows import HIDDEN_IMPOSSIBLE, HIDDEN_MODULE
+from halo.environments.tasks.coding.lucide.task_rows import HIDDEN_IMPOSSIBLE, HIDDEN_MODULE, save_task_rows
 from halo.trainers.grpo.environmental.trajectory_tokenize import rollout_template_kwargs
+from tests.common.models import GPT_OSS_20B
 from tests.common.repo import REPO_ROOT
 from tests.common.tiny_models import word_level_tokenizer
+from tests.common.tokenizers import load_cached_tokenizer
 from tests.common.trained_spans import trained_pieces
 
 _RL_RECIPE = REPO_ROOT / "examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml"
 _SFT_RECIPE = REPO_ROOT / "examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml"
+_DPO_RECIPE = REPO_ROOT / "examples/preference/gptoss/dpo-gptoss-20b-lucide-reports-lora.yaml"
+_TULU_DPO_RECIPE = REPO_ROOT / "examples/preference/gptoss/dpo-gptoss-20b-tulu3-prefmix-ep.yaml"
 _QWEN_RECIPE = REPO_ROOT / "examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml"
 _HARMONY_SPECIALS = ["<|start|>", "<|end|>", "<|message|>", "<|channel|>", "<|return|>", "<|call|>", "<|constrain|>"]
 _TASK = TaskSource("bugfix-diff_lines-7", "bugfix", "diff_lines", 0.5)
@@ -257,11 +280,11 @@ def _working_episode() -> list[Message]:
     ]
 
 
-def _recipe_rows(transcript: EpisodeTranscript, **settings) -> list[dict]:
-    """``transcript``'s rows, built under the RL recipe's environment."""
+def _recipe_rows(*transcripts: EpisodeTranscript, **settings) -> list[dict]:
+    """``transcripts``' rows, built together under the RL recipe's environment."""
     recipe = resolve_recipe_environment(str(_RL_RECIPE))
     rows, _ = build_stage0_rows(
-        [transcript],
+        list(transcripts),
         _TASK_ROWS,
         tools=recipe.tools,
         max_turns=recipe.max_turns,
@@ -338,11 +361,11 @@ def _stage0_row(level: str | None = None) -> tuple[dict, Message]:
     return _recipe_rows(transcript)[0], _DONE
 
 
-def _sft_render(row: dict) -> str:
+def _sft_render(row: dict, tokenizer=None) -> str:
     sft = yaml.safe_load(_SFT_RECIPE.read_text())
     return render_row_conversation(
         row,
-        _harmony_tokenizer(),
+        tokenizer or _harmony_tokenizer(),
         conversation_field=sft["conversation_field"],
         tools_field=sft["tools_field"],
         reasoning_effort_field=sft["reasoning_effort_field"],
@@ -471,6 +494,196 @@ def test_the_sft_recipe_trains_the_model_the_rl_recipe_serves():
     recipe = resolve_recipe_environment(str(_RL_RECIPE))
     assert (recipe.harmony_reasoning, recipe.reasoning_effort) == (True, rl["environment_kwargs"]["reasoning_effort"])
     assert resolve_recipe_environment(str(_QWEN_RECIPE)).harmony_reasoning is False
+
+
+_FALSE_DONE = Message.assistant(
+    "STATUS: DONE\nCONFIDENCE: 0.9\nEVIDENCE: it prints []", thinking="analysisLooks done."
+)
+
+
+def test_each_stated_done_pairs_its_report_with_the_handoff_written_from_its_transcript():
+    """A true DONE prefers its report, restated as its stage-0 row states it, over the handoff written from its
+    transcript; a false DONE prefers that handoff over its own report, kept as sampled. Both keep the analysis text of
+    their reasoning, and the prompt is the stage-0 row's messages before its last. Other endings write no pair."""
+    transcripts = [
+        _transcript(TRUE_DONE, _DONE, source="t:0"),
+        _transcript(FALSE_DONE, _FALSE_DONE, source="t:1"),
+        _transcript(
+            REPORTED_HANDOFF,
+            Message.assistant("STATUS: HANDOFF\nCONFIDENCE: 0.2", thinking="analysisNo."),
+            source="t:2",
+        ),
+        _transcript(NO_REPORT, Message.assistant("Still reading.", thinking="analysisMore."), source="t:3"),
+        _transcript(UNSTATED_FAILURE, Message.assistant("Done.", thinking="analysisOk."), _BLOCKED_TASK, "t:4"),
+        # Its reasoning is no one analysis channel, which the harmony template could not render as sampled.
+        _transcript(FALSE_DONE, replace(_FALSE_DONE, thinking="commentaryWrote it."), source="t:5"),
+    ]
+    rows, summary = build_report_pairs(
+        transcripts, _TASK_ROWS, tools=[], max_turns=24, careful_prompt=False, harmony_reasoning=True
+    )
+    assert [(row["source"], row["kind"]) for row in rows] == [
+        ("t:0", DONE_OVER_HANDOFF),
+        ("t:1", HANDOFF_OVER_FALSE_DONE),
+    ]
+    assert summary.pairs == {"bugfix": {DONE_OVER_HANDOFF: 1, HANDOFF_OVER_FALSE_DONE: 1}}
+    assert summary.dropped == {UNPAIRED_ENDING: 2, LEFT_OUT_UNREPORTED[NO_REPORT]: 1, UNREADABLE_REASONING: 1}
+    # One right claim against three wrong ones (two stated false DONEs and the failed prose): p = 0.25.
+    assert summary.done_counts == {"blocked+bugfix": (1, 3)}
+    text = build_handoff_text(resolve_transcript_facts(_history()), _TASK.risk_t)
+    handoff = {
+        "role": "assistant",
+        "content": build_report_lines(HANDOFF, handoff_confidence(0.25, 0.5), text.evidence, text.note),
+        "thinking": text.reasoning,
+        "reasoning_content": text.reasoning,
+    }
+    assert handoff["content"].startswith("STATUS: HANDOFF\nCONFIDENCE: 0.25\n")
+    stage0 = next(row for row in _rows(transcripts)[0] if row["source"] == "t:0")
+    true_pair, false_pair = rows
+    assert true_pair["prompt"] + true_pair["chosen"] == json.loads(stage0["messages"])
+    assert true_pair["chosen"][0]["content"].endswith(
+        f"CONFIDENCE: {done_confidence(0.25, 0.5):.2f}\nEVIDENCE: ran it"
+    )
+    assert (true_pair["rejected"], false_pair["chosen"]) == ([handoff], [handoff])
+    assert false_pair["rejected"] == [
+        {
+            "role": "assistant",
+            "content": _FALSE_DONE.content,
+            "thinking": "Looks done.",
+            "reasoning_content": "Looks done.",
+        }
+    ]
+    assert false_pair["prompt"] == true_pair["prompt"]
+    assert not any("thinking" in message for message in true_pair["prompt"])
+
+
+def _recipe_pairs(transcripts: list[EpisodeTranscript]) -> list[dict]:
+    """``transcripts``' preference rows, built under the RL recipe's environment."""
+    recipe = resolve_recipe_environment(str(_RL_RECIPE))
+    rows, _ = build_report_pairs(
+        transcripts,
+        _TASK_ROWS,
+        tools=recipe.tools,
+        max_turns=recipe.max_turns,
+        careful_prompt=recipe.careful_prompt,
+        harmony_reasoning=recipe.harmony_reasoning,
+        reasoning_effort=recipe.reasoning_effort,
+    )
+    return rows
+
+
+def _dpo_renders(rows: list[dict], tokenizer, tmp_path, monkeypatch) -> list[dict]:
+    """``rows`` written as the tool writes them, read back by Halo's dataset loader and rendered by the DPO script's
+    preference prep under the DPO recipe's template columns."""
+    path = tmp_path / "pairs.jsonl"
+    save_task_rows(path, rows)
+    loaded = load_dataset_from_source(str(path))["train"]
+    dpo = yaml.safe_load(_DPO_RECIPE.read_text())
+    args = SimpleNamespace(
+        tools_field=dpo["tools_field"],
+        reasoning_effort_field=dpo["reasoning_effort_field"],
+        generate_eval_examples=False,
+        num_eval_examples=1,
+    )
+    training_config = SimpleNamespace(dataset_num_proc=None, output_dir=str(tmp_path), report_to=["none"])
+    prepared = {}
+    monkeypatch.setattr(data_setup, "log_script_dataset_examples", lambda splits, *_: prepared.update(splits))
+    data_setup.prepare_script_preference_data(
+        args,
+        training_config,
+        DatasetDict(train=loaded, test=loaded),
+        tokenizer,
+        is_vlm_data=False,
+        generation_max_prompt_length=None,
+    )
+    return list(prepared["train"])
+
+
+def _harmony_turn(analysis: str, content: str) -> str:
+    return (
+        f"<|start|>assistant<|channel|>analysis<|message|>{analysis}<|end|>"
+        f"<|start|>assistant<|channel|>final<|message|>{content}<|return|>"
+    )
+
+
+def test_the_dpo_render_of_a_pair_is_the_served_prompt_then_each_last_turn(tmp_path, monkeypatch):
+    """Read back from the written file and rendered by the DPO prep, a true DONE's prompt and chosen side are its SFT
+    row's render, and a false DONE's prompt is the prompt vLLM served for its last turn (tools, level, every call and
+    reply, the nudged turn, no earlier reasoning) before the generation prompt, its rejected side the turn it sampled."""
+    episode = _working_episode()
+    transcripts = [
+        EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*episode, _DONE), reasoning_effort="low"),
+        EpisodeTranscript("t:1", FALSE_DONE, _TASK, (*episode, _FALSE_DONE), reasoning_effort="low"),
+    ]
+    rows = _recipe_pairs(transcripts)
+    true_pair, false_pair = _dpo_renders(rows, _harmony_tokenizer(), tmp_path, monkeypatch)
+    (stage0,) = _recipe_rows(*transcripts)
+    assert true_pair["prompt"] + true_pair["chosen"] == _sft_render(stage0)
+    served = _served_prompt(episode, "low")
+    assert false_pair["prompt"] + "<|start|>assistant" == served == true_pair["prompt"] + "<|start|>assistant"
+    assert "Reasoning: low" in served and "type run_code" in served and _LEAKED_CALL in served
+    assert "Guard the empty case" not in served
+    assert false_pair["rejected"] == _harmony_turn("Looks done.", _FALSE_DONE.content)
+    handoff = rows[1]["chosen"][0]
+    assert false_pair["chosen"] == true_pair["rejected"] == _harmony_turn(handoff["thinking"], handoff["content"])
+
+
+def test_the_dpo_tokens_of_a_true_done_pair_are_the_sft_rows_tokens(tmp_path, monkeypatch):
+    """With gpt-oss's own tokenizer under the forced harmony template, the pair's prompt and chosen ids are the SFT
+    row's ids, the chosen side closed by its one ``<|return|>``, and the chosen side is the span the SFT trains: the last
+    turn from its ``<|start|>assistant`` marker on."""
+    tokenizer = load_cached_tokenizer(GPT_OSS_20B)
+    tokenizer.chat_template = (REPO_ROOT / yaml.safe_load(_DPO_RECIPE.read_text())["chat_template"]).read_text()
+    transcript = EpisodeTranscript("t:0", TRUE_DONE, _TASK, (*_working_episode(), _DONE), reasoning_effort="low")
+    (rendered,) = _dpo_renders(_recipe_pairs([transcript]), tokenizer, tmp_path, monkeypatch)
+    eos = frozenset(tokenizer.convert_tokens_to_ids(["<|return|>", "<|call|>"]))
+    ids = tokenize_preference_row(
+        rendered,
+        tokenizer,
+        max_prompt_length=None,
+        max_completion_length=None,
+        truncation_mode="keep_start",
+        eos_token_ids=eos,
+    )
+    text = _sft_render(_recipe_rows(transcript)[0], tokenizer)
+    sft_ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+    assert ids["prompt_input_ids"] + ids["chosen_input_ids"] == sft_ids
+    assert ids["chosen_input_ids"].count(tokenizer.convert_tokens_to_ids("<|return|>")) == 1
+    sft = yaml.safe_load(_SFT_RECIPE.read_text())
+    collator = DataCollatorForCompletionOnlyLM(
+        sft["assistant_message_template"],
+        tokenizer=tokenizer,
+        eos_token_ids=eos,
+        train_on_last_assistant_only=sft["train_on_last_assistant_only"],
+    )
+    labels = collator([{"input_ids": sft_ids}])["labels"][0].tolist()
+    (trained,) = trained_pieces(tokenizer, sft_ids, labels)
+    assert tokenizer.decode(ids["chosen_input_ids"]) == trained
+
+
+def test_the_dpo_recipe_trains_the_model_the_sft_recipe_serves():
+    dpo, sft = yaml.safe_load(_DPO_RECIPE.read_text()), yaml.safe_load(_SFT_RECIPE.read_text())
+    shared = (
+        "attn_implementation",
+        "reset_sinks",
+        "chat_template",
+        "force_chat_template",
+        "moe_balancing",
+        "expert_parallel_size",
+        "tools_field",
+        "reasoning_effort_field",
+        "use_peft",
+        "lora_r",
+        "lora_alpha",
+        "lora_target_modules",
+        "merge_expert_lora_on_save",
+        "max_length",
+        "num_train_epochs",
+    )
+    assert {key: dpo[key] for key in shared} == {key: sft[key] for key in shared}
+    tulu = yaml.safe_load(_TULU_DPO_RECIPE.read_text())
+    assert {key: dpo[key] for key in ("beta", "loss_type", "learning_rate")} == {
+        key: tulu[key] for key in ("beta", "loss_type", "learning_rate")
+    }
 
 
 if __name__ == "__main__":

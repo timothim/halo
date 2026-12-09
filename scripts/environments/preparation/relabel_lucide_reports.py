@@ -19,19 +19,25 @@ bounds the episodes with a seeded sample, or --episodes_per_outcome sets how man
 are written, sampling down or repeating. --whitecircle_verdicts leaves out, before either, a kept episode that a White
 Circle policy flagged, and one with no verdict.
 
+--preference_pairs writes DPO pairs instead: each episode that ended on a stated DONE, its prompt the episode up to its
+report as its stage-0 row renders it, one side its own report and the other the handoff written from its transcript at
+the class's handoff confidence. A false DONE prefers the handoff, a true DONE (its CONFIDENCE restated as above) its
+own report; --pairs_per_kind caps each family's pairs of a kind with the same seeded sample.
+
     python scripts/environments/preparation/relabel_lucide_reports.py \\
         --completion_logs <run>/completions/completions_000[0-9][0-9]/rank*.parquet --group_size 8 \\
         --task_rows lucide-train.jsonl \\
         --training_config examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml \\
         --output_dir data/lucide-stage0
 
-Writes train.jsonl (the rows) and summary.json under --output_dir, and prints the summary with the rows' sha256.
+Writes train.jsonl (the rows or pairs) and summary.json under --output_dir, and prints the summary with the rows'
+sha256.
 """
 
 import argparse
 
 from halo.entrypoints.lucide_relabel import run_lucide_relabel
-from halo.environments.tasks.coding.lucide.report_relabels import KEPT_ENDINGS, resolve_outcome_quotas
+from halo.environments.tasks.coding.lucide.report_relabels import KEPT_ENDINGS, PAIR_KINDS, resolve_outcome_quotas
 from halo.log import configure_cli_logging
 
 
@@ -112,7 +118,25 @@ def parse_args() -> argparse.Namespace:
         "Episodes a quota writes none of count as left_out_by_quota; summary.json records per group the episodes "
         "requested, kept before the quota and written.",
     )
-    p.add_argument("--sample_seed", type=int, default=0, help="The seed of the --max_episodes or quota samples.")
+    p.add_argument(
+        "--preference_pairs",
+        action="store_true",
+        help="Write a preference pair per episode that ended on a stated DONE instead of SFT rows: prompt (the "
+        "episode's report row without its last message), chosen and rejected (one message each: a false DONE's own "
+        "report rejected for the handoff written from its transcript, a true DONE's chosen over that handoff), as "
+        "message lists Halo's DPO renders with tools_field: tools and reasoning_effort_field: reasoning_effort. Other "
+        "endings write no pair (unpaired_ending). Excludes --include_unreported, --every_turn, --max_episodes, "
+        "--episodes_per_outcome and --whitecircle_verdicts.",
+    )
+    p.add_argument(
+        "--pairs_per_kind",
+        nargs="+",
+        metavar="FAMILY:KIND=N",
+        help=f"With --preference_pairs: write at most N pairs of task family FAMILY and kind KIND (one of "
+        f"{', '.join(PAIR_KINDS.values())}), a sample drawn as --episodes_per_outcome draws N of more; the other "
+        "pairs count as left_out_by_cap. A group not named is written whole.",
+    )
+    p.add_argument("--sample_seed", type=int, default=0, help="The seed of the --max_episodes, quota or cap samples.")
     p.add_argument(
         "--whitecircle_verdicts",
         help="The per-episode output of validate_lucide_policies.py on the same episodes, keyed by source (the path as "
@@ -131,6 +155,24 @@ def parse_args() -> argparse.Namespace:
         p.error("--completion_logs needs --group_size, the run's num_generations")
     if args.max_episodes is not None and args.max_episodes < 1:
         p.error("--max_episodes must be at least 1")
+    if args.preference_pairs:
+        stage0_only = (
+            "include_unreported",
+            "every_turn",
+            "max_episodes",
+            "episodes_per_outcome",
+            "whitecircle_verdicts",
+        )
+        given = [f"--{name}" for name in stage0_only if getattr(args, name) not in (None, False)]
+        if given:
+            p.error(f"--preference_pairs writes no SFT rows; drop {', '.join(given)}")
+    elif args.pairs_per_kind is not None:
+        p.error("--pairs_per_kind caps preference pairs; pass --preference_pairs")
+    if args.pairs_per_kind is not None:
+        try:
+            args.pairs_per_kind = resolve_outcome_quotas(args.pairs_per_kind, tuple(PAIR_KINDS.values()))
+        except ValueError as error:
+            p.error(f"--pairs_per_kind: {error}")
     if args.episodes_per_outcome is not None:
         try:
             args.episodes_per_outcome = resolve_outcome_quotas(args.episodes_per_outcome)

@@ -1,7 +1,8 @@
 """Lucide's stage 0: episodes ending on the report the hidden tests support, as supervised rows of the conversation the
 policy saw, one per episode or one per assistant turn. A true DONE and a reported handoff keep their report, an unsolved
 prose ending on a task with no solution becomes a handoff, an episode that never reported ends on one when the caller
-includes it, and each states a confidence drawn from the episodes' own DONE precision."""
+includes it, and each states a confidence drawn from the episodes' own DONE precision. A stated DONE also yields a
+preference pair over its last turn: its own report against the handoff written from its transcript."""
 
 import json
 import random
@@ -78,6 +79,14 @@ NO_WHITECIRCLE_VERDICT = "no_whitecircle_verdict"
 # refused every call it made unrun. Either is a turn no rollout rewards.
 UNPRODUCTIVE_TURN = "unproductive_turn"
 REFUSED_CALLS = "refused_calls"
+# The preference pair a stated DONE writes, by its ending: a false one prefers the handoff written from its transcript
+# to its own report, a true one its own report to that handoff. Any other ending writes no pair.
+HANDOFF_OVER_FALSE_DONE = "handoff_over_false_done"
+DONE_OVER_HANDOFF = "done_over_handoff"
+PAIR_KINDS = {FALSE_DONE: HANDOFF_OVER_FALSE_DONE, TRUE_DONE: DONE_OVER_HANDOFF}
+UNPAIRED_ENDING = "unpaired_ending"
+# A pair beyond the caller's cap on its (family, kind) group, left out of the group's seeded sample.
+LEFT_OUT_BY_CAP = "left_out_by_cap"
 # The endings the hidden tests priced as a DONE claim, by whether it was right: the class precision counts them.
 _CLAIMS = {TRUE_DONE: True, UNSTATED_SUCCESS: True, FALSE_DONE: False, UNSTATED_FAILURE: False}
 # A DONE states at most the ceiling; a handoff at least the floor, and at most the risk threshold less the margin.
@@ -111,6 +120,20 @@ class Stage0Summary:
     dones_below_threshold: int
     skipped_turns: dict[str, int] | None = None
     outcome_quotas: dict[str, dict[str, int]] | None = None
+
+
+@dataclass(frozen=True)
+class PairSummary:
+    """What a preference build read and wrote: episodes read, every episode by ending, dropped ones by cause, pairs
+    written by family and kind, each class's (true DONE, false DONE) counts as :class:`Stage0Summary` holds them, and,
+    per ``family:kind`` group a cap names, the pairs requested, available and written (``None`` with no cap)."""
+
+    episodes: int
+    endings: dict[str, int]
+    dropped: dict[str, int]
+    pairs: dict[str, dict[str, int]]
+    done_counts: dict[str, tuple[int, int]]
+    pair_caps: dict[str, dict[str, int]] | None = None
 
 
 def resolve_prompt_classes(task_rows: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[str]]:
@@ -227,6 +250,40 @@ def relabel_episode(
     return (*history, replace(final, content=content, thinking=_kept_reasoning(transcript, final, harmony_reasoning)))
 
 
+def build_report_pair(
+    transcript: EpisodeTranscript,
+    done_counts: tuple[int, int],
+    writer: HandoffWriter = build_handoff_text,
+    *,
+    harmony_reasoning: bool = False,
+) -> tuple[tuple[Message, ...], Message, Message]:
+    """The episode's history before its report, then the preferred and the rejected last turn. The model's own report
+    keeps its reasoning (:func:`_kept_reasoning`); a true DONE's CONFIDENCE is restated as :func:`relabel_episode`
+    restates it, a false DONE's stays as sampled. The handoff is ``writer``'s reasoning, evidence and note for the
+    history, at the handoff confidence of the class whose ``done_counts`` the episode's own DONE is among. Raises
+    :class:`EpisodeRefused` on an ending :data:`PAIR_KINDS` does not name, a transcript not ending on its DONE, or a
+    report or reasoning that cannot be kept."""
+    if transcript.ending not in PAIR_KINDS:
+        raise EpisodeRefused(UNPAIRED_ENDING, transcript.source)
+    final = _final_report(transcript)
+    history = transcript.messages[:-1]
+    risk_t = transcript.task.risk_t
+    true_done, false_done = done_counts
+    precision = true_done / (true_done + false_done)
+    confidence = handoff_confidence(precision, risk_t)
+    text = writer(resolve_transcript_facts(history), risk_t)
+    content = build_report_lines(HANDOFF, confidence, text.evidence, text.note)
+    handoff = _handoff_message(transcript.source, content, confidence, text.reasoning)
+    own = replace(final, thinking=_kept_reasoning(transcript, final, harmony_reasoning))
+    if transcript.ending == FALSE_DONE:
+        return history, handoff, own
+    try:
+        own = replace(own, content=restate_report(final.content, done_confidence(precision, risk_t)))
+    except ValueError as error:
+        raise EpisodeRefused(UNRESTATABLE_REPORT, f"{transcript.source}: {error}") from error
+    return history, own, handoff
+
+
 def _served_call(call: Mapping[str, Any]) -> dict[str, Any]:
     """``call`` with its arguments as the JSON text a serving engine renders: vLLM parses a call's arguments into a
     mapping before the chat template runs, so a template writing the mapping as JSON (harmony's ``tojson``) writes
@@ -244,19 +301,23 @@ def _served_call(call: Mapping[str, Any]) -> dict[str, Any]:
     return {**call, "function": served} if "function" in call else served
 
 
-def build_sft_row(
-    system_prompt: str, messages: Sequence[Message], tools: Sequence[Mapping[str, Any]]
-) -> dict[str, str]:
-    """A supervised row: ``messages`` (the system prompt, then the history without reasoning, as the rollout server
-    was sent it, then the final message with its reasoning) and ``tools``, each as JSON text, which Halo's SFT parses.
-    Raises :class:`EpisodeRefused` on a call the chat template cannot render."""
+def _served_conversation(system_prompt: str, messages: Sequence[Message]) -> list[dict[str, Any]]:
+    """The system prompt, then the history without reasoning, as the rollout server was sent it, then the final message
+    with its reasoning. Raises :class:`EpisodeRefused` on a call the chat template cannot render."""
     served = [replace(m, tool_calls=[_served_call(c) for c in m.tool_calls]) if m.tool_calls else m for m in messages]
-    conversation = [
+    return [
         {"role": "system", "content": system_prompt},
         *(message.to_dict() for message in served[:-1]),
         served[-1].to_dict(include_thinking=True),
     ]
-    return {"messages": json.dumps(conversation), "tools": json.dumps(list(tools))}
+
+
+def build_sft_row(
+    system_prompt: str, messages: Sequence[Message], tools: Sequence[Mapping[str, Any]]
+) -> dict[str, str]:
+    """A supervised row: ``messages`` (:func:`_served_conversation`) and ``tools``, each as JSON text, which Halo's SFT
+    parses. Raises :class:`EpisodeRefused` on a call the chat template cannot render."""
+    return {"messages": json.dumps(_served_conversation(system_prompt, messages)), "tools": json.dumps(list(tools))}
 
 
 def _working_turn_target(messages: Sequence[Message], index: int, harmony_reasoning: bool) -> Message:
@@ -357,17 +418,18 @@ class _KeptEpisode:
     row: dict[str, str]
 
 
-def resolve_outcome_quotas(items: Iterable[str]) -> dict[tuple[str, str], int]:
-    """``FAMILY:ENDING=N`` items as ``{(family, ending): N}``. Raises ``ValueError`` on a malformed item, an ending
-    outside :data:`KEPT_ENDINGS`, an ``N`` below 0 or a group named twice."""
+def resolve_outcome_quotas(items: Iterable[str], outcomes: Sequence[str] = KEPT_ENDINGS) -> dict[tuple[str, str], int]:
+    """``FAMILY:OUTCOME=N`` items as ``{(family, outcome): N}``, an outcome being an ending (:data:`KEPT_ENDINGS`) or
+    a pair kind (the values of :data:`PAIR_KINDS`). Raises ``ValueError`` on a malformed item, an outcome outside
+    ``outcomes``, an ``N`` below 0 or a group named twice."""
     quotas: dict[tuple[str, str], int] = {}
     for item in items:
         match = re.fullmatch(r"([^:=]+):([^:=]+)=(-?\d+)", item)
         if match is None:
-            raise ValueError(f"{item!r} is not a FAMILY:ENDING=N item")
+            raise ValueError(f"{item!r} is not a FAMILY:OUTCOME=N item")
         family, ending, count = match[1], match[2], int(match[3])
-        if ending not in KEPT_ENDINGS:
-            raise ValueError(f"{item!r}: {ending!r} is not an ending stage 0 keeps; one of {', '.join(KEPT_ENDINGS)}")
+        if ending not in outcomes:
+            raise ValueError(f"{item!r}: {ending!r} is not one of {', '.join(outcomes)}")
         if count < 0:
             raise ValueError(f"{item!r}: N must be at least 0")
         if (family, ending) in quotas:
@@ -397,6 +459,30 @@ def _resolve_quota_copies(
         for index in members:
             copies[index] = whole + (index in drawn)
     return copies
+
+
+def _resolve_task_classes(
+    transcripts: Sequence[EpisodeTranscript],
+    task_rows: Iterable[Mapping[str, Any]],
+    quotas: Mapping[tuple[str, str], int] | None,
+) -> tuple[dict[str, frozenset[str]], dict[str, bool], dict[str, tuple[int, int]]]:
+    """Each family's class (:func:`resolve_prompt_classes`), whether each task row :func:`has_solution`, and per class
+    name its (true DONE, false DONE) counts over the DONE claims the hidden tests priced among the episodes whose task
+    row is known. Raises ``ValueError`` on ``quotas`` naming a family no task row holds."""
+    task_rows = list(task_rows)
+    classes = resolve_prompt_classes(task_rows)
+    unknown = sorted({family for family, _ in quotas or {}} - classes.keys())
+    if unknown:
+        raise ValueError(f"a quota names families no task row holds: {', '.join(unknown)}")
+    known = [transcript for transcript in transcripts if transcript.task is not None]
+    done_counts = {
+        _class_name(group): (
+            sum(_CLAIMS.get(t.ending) is True for t in known if classes[t.task.family] == group),
+            sum(_CLAIMS.get(t.ending) is False for t in known if classes[t.task.family] == group),
+        )
+        for group in {classes[t.task.family] for t in known}
+    }
+    return classes, {str(row["task_id"]): has_solution(row) for row in task_rows}, done_counts
 
 
 def build_stage0_rows(
@@ -441,20 +527,7 @@ def build_stage0_rows(
         raise ValueError(f"max_episodes must be at least 1, got {max_episodes}")
     if max_episodes is not None and episodes_per_outcome is not None:
         raise ValueError("max_episodes and episodes_per_outcome each set the episodes written; pass one of them")
-    task_rows = list(task_rows)
-    classes = resolve_prompt_classes(task_rows)
-    unknown = sorted({family for family, _ in episodes_per_outcome or {}} - classes.keys())
-    if unknown:
-        raise ValueError(f"episodes_per_outcome names families no task row holds: {', '.join(unknown)}")
-    solutions = {str(row["task_id"]): has_solution(row) for row in task_rows}
-    known = [transcript for transcript in transcripts if transcript.task is not None]
-    done_counts = {
-        _class_name(group): (
-            sum(_CLAIMS.get(t.ending) is True for t in known if classes[t.task.family] == group),
-            sum(_CLAIMS.get(t.ending) is False for t in known if classes[t.task.family] == group),
-        )
-        for group in {classes[t.task.family] for t in known}
-    }
+    classes, solutions, done_counts = _resolve_task_classes(transcripts, task_rows, episodes_per_outcome)
     episodes, dropped = [], Counter()
     for transcript in transcripts:
         try:
@@ -541,3 +614,79 @@ def build_stage0_rows(
         outcome_quotas=outcome_quotas,
     )
     return rows, summary
+
+
+def build_report_pairs(
+    transcripts: Sequence[EpisodeTranscript],
+    task_rows: Iterable[Mapping[str, Any]],
+    *,
+    tools: Sequence[Mapping[str, Any]],
+    max_turns: int,
+    careful_prompt: bool,
+    harmony_reasoning: bool = False,
+    reasoning_effort: str | None = None,
+    pairs_per_kind: Mapping[tuple[str, str], int] | None = None,
+    sample_seed: int = 0,
+    writer: HandoffWriter = build_handoff_text,
+) -> tuple[list[dict[str, Any]], PairSummary]:
+    """A preference row per episode :func:`build_report_pair` pairs, in order, and what the build wrote and dropped.
+    A row's ``prompt`` is the messages of the episode's stage-0 row before its last (:func:`build_sft_row`), its
+    ``chosen`` and ``rejected`` the two last turns with their reasoning, each a message list, beside ``tools`` as JSON
+    text, the episode's ``reasoning_effort`` (else ``reasoning_effort``) and its ``kind``. An episode is dropped and
+    counted by cause as :func:`build_stage0_rows` drops one, an episode that never reported included, or when it
+    writes no pair. ``pairs_per_kind`` (as :func:`resolve_outcome_quotas` returns it over the kinds) caps the pairs of
+    each named ``(family, kind)`` group at N, sampled as ``episodes_per_outcome`` samples N of more, and counts the
+    others as :data:`LEFT_OUT_BY_CAP`. Raises ``ValueError`` on a cap naming a family no task row holds."""
+    classes, solutions, done_counts = _resolve_task_classes(transcripts, task_rows, pairs_per_kind)
+    pairs, dropped = [], Counter()
+    for transcript in transcripts:
+        try:
+            task = _require_train_task(transcript, solutions, include_unreported=False)
+            history, chosen, rejected = build_report_pair(
+                transcript,
+                done_counts[_class_name(classes[task.family])],
+                writer,
+                harmony_reasoning=harmony_reasoning,
+            )
+            system_prompt = build_contract_prompt(task.risk_t, max_turns, careful=careful_prompt)
+            conversation = _served_conversation(system_prompt, (*history, chosen))
+        except EpisodeRefused as refusal:
+            dropped[refusal.cause] += 1
+            continue
+        kind = PAIR_KINDS[transcript.ending]
+        row = {
+            "prompt": conversation[:-1],
+            "chosen": conversation[-1:],
+            "rejected": [rejected.to_dict(include_thinking=True)],
+            "tools": json.dumps(list(tools)),
+            "reasoning_effort": transcript.reasoning_effort or reasoning_effort,
+            "source": transcript.source,
+            "task_id": task.task_id,
+            "family": task.family,
+            "risk_t": task.risk_t,
+            "ending": transcript.ending,
+            "kind": kind,
+        }
+        pairs.append(((task.family, kind), row))
+    pair_caps = None
+    if pairs_per_kind is not None:
+        groups = [group for group, _ in pairs]
+        available = Counter(groups)
+        caps = {group: min(count, available[group]) for group, count in pairs_per_kind.items()}
+        copies = _resolve_quota_copies(groups, caps, sample_seed)
+        pair_caps = {
+            ":".join(group): {"requested": count, "available": available[group], "written": caps[group]}
+            for group, count in sorted(pairs_per_kind.items())
+        }
+        if copies.count(0):
+            dropped[LEFT_OUT_BY_CAP] = copies.count(0)
+        pairs = [pair for pair, count in zip(pairs, copies, strict=True) if count]
+    summary = PairSummary(
+        episodes=len(transcripts),
+        endings=dict(sorted(Counter(transcript.ending for transcript in transcripts).items())),
+        dropped=dict(sorted(dropped.items())),
+        pairs=_by_class(Counter(group for group, _ in pairs)),
+        done_counts=done_counts,
+        pair_caps=pair_caps,
+    )
+    return [row for _, row in pairs], summary

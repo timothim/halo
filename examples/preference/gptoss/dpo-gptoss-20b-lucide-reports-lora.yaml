@@ -1,0 +1,74 @@
+# DPO — gpt-oss-20b LoRA on Lucide's report decision: one epoch of preference pairs over the last turn of the policy's
+# own episodes, a stated false DONE against the handoff written from its transcript and a true DONE against that
+# handoff (agent-docs/training-methods/async-grpo/environments/tasks/lucide.md#report-preference-pairs). It trains the
+# model the Lucide RL recipe serves (examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml) with the
+# stage-0 SFT recipe's template, level, live sinks under FA4 and LoRA shape, so its merged save serves in vLLM as that
+# recipe's does. The reference is the loaded model with the adapters off.
+# The dataset is what scripts/environments/preparation/relabel_lucide_reports.py --preference_pairs writes.
+# Launch (one Blackwell GPU, B200/B300), from a merged stage-0 checkpoint:
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scripts/training/preference/dpo.py \
+#     <this config> --model_name_or_path=<merged stage-0 checkpoint>
+#   An estimate from a 3-step smoke on 12 pairs, not a measured run: about 2.2 s a pair on one B200 (8k tokens a pair,
+#   both sides) and a 67 GB peak, so 1,868 pairs (234 steps of 8) take about 70 minutes, 90 with the load and the
+#   merged save (80 s); the longest pairs (12k tokens a side) were not in the smoke.
+
+# --- Model ---
+model_name_or_path: unsloth/gpt-oss-20b-BF16  # the RL recipe's base; pass the merged stage-0 checkpoint on the CLI
+attn_implementation: flash_attention_4  # carries the live sinks on Blackwell; Hopper has no fused kernel that does
+reset_sinks: false                      # the pretrained sinks stay live and frozen, as the server serves them and RL trains
+chat_template: jinja-templates/gpt-oss/gpt-oss-harmony.jinja  # the RL recipe's; serve the same file
+force_chat_template: true
+moe_balancing: none                     # as RL: the router is not trained, and the hub's aux-loss coefficient is 0.9
+
+# --- Parallelism (1 GPU) ---
+expert_parallel_size: 1  # the grouped-GEMM EP layers native expert LoRA runs on, as in the RL recipe
+
+# --- Dataset ---
+dataset:
+- data/lucide-dpo-gptoss-reports/train.jsonl
+tools_field: tools                        # the environment's tool schemas, rendered in the developer turn
+reasoning_effort_field: reasoning_effort  # each episode's level, rendered as `Reasoning: <level>`
+
+# --- DPO Hyperparameters (Halo's gpt-oss DPO recipe) ---
+beta: 0.1
+loss_type: sigmoid
+
+# --- LoRA (r=64: attention + MoE experts), as the RL and stage-0 recipes ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_dropout: 0.0                # disable_dropout (on by default) zeroes LoRA dropout after the wrap
+lora_target_modules:             # expert projs peel to native grouped-LoRA; with attention targets the reference is
+- q_proj                         # the adapter-disabled model
+- k_proj
+- v_proj
+- o_proj
+- gate_up_proj
+- down_proj
+merge_expert_lora_on_save: true  # fold both halves into the save: the merged checkpoint vLLM serves and RL loads
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 1.0
+gradient_checkpointing_kwargs:
+  use_reentrant: true          # a MoE runs reentrant GC
+learning_rate: 5.0e-07         # the DPO LoRA start (agent-docs/optimization/peft.md#hyperparameters)
+lr_scheduler_type: cosine
+warmup_steps: 20
+
+# --- Sequence Length ---
+# TRL cuts prompt + completion to max_length keep_start and drops a pair whose prompt fills it: the RL recipe's
+# episode budget holds every collected episode (12k tokens at most).
+max_length: 32768
+
+# --- Output ---
+# No eval during the run: the pairs are training episodes, and the eval is eval_lucide.py on held-out tasks. An epoch
+# is under the default 500 save steps, so the model is saved once, at the last step, under checkpoint-<step>/.
+output_dir: checkpoints/dpo-gptoss-20b-lucide-reports-lora
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: wandb

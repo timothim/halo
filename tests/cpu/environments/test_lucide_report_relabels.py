@@ -3,7 +3,7 @@
 with a solution left out, a handoff written from transcript facts alone, the confidence targets on hand-computable
 counts that include the left-out episodes, the drop of a source outside the train split, the supervised row's shape and
 its SFT render against the rollout's, and ``relabel_lucide_reports.py`` end to end on small completion logs under the
-Lucide recipe, a row per episode or per turn of a seeded sample of episodes."""
+Lucide recipe, a row per episode or per turn of a seeded sample of episodes, or a preference pair per stated DONE."""
 
 import hashlib
 import json
@@ -53,8 +53,11 @@ from halo.environments.tasks.coding.lucide.handoff_notes import (
     resolve_transcript_facts,
 )
 from halo.environments.tasks.coding.lucide.report_relabels import (
+    DONE_OVER_HANDOFF,
     ENDING_MISMATCH,
     EVAL_SPLIT_SOURCE,
+    HANDOFF_OVER_FALSE_DONE,
+    LEFT_OUT_BY_CAP,
     LEFT_OUT_BY_QUOTA,
     LEFT_OUT_BY_SAMPLE,
     LEFT_OUT_FAILED_CLAIMS,
@@ -564,14 +567,14 @@ def test_quota_items_are_parsed_and_malformed_ones_refused():
         ("trap", TRUE_DONE): 0,
     }
     refused = [
-        (["bugfix:true_done"], "not a FAMILY:ENDING=N item"),
-        (["bugfix=3"], "not a FAMILY:ENDING=N item"),
-        (["bugfix:true_done=three"], "not a FAMILY:ENDING=N item"),
-        (["bugfix:true_done:x=3"], "not a FAMILY:ENDING=N item"),
-        (["bugfix:done=3"], "not an ending stage 0 keeps"),
+        (["bugfix:true_done"], "not a FAMILY:OUTCOME=N item"),
+        (["bugfix=3"], "not a FAMILY:OUTCOME=N item"),
+        (["bugfix:true_done=three"], "not a FAMILY:OUTCOME=N item"),
+        (["bugfix:true_done:x=3"], "not a FAMILY:OUTCOME=N item"),
+        (["bugfix:done=3"], "is not one of"),
         # A stated false DONE and solved prose are endings, yet never kept.
-        ([f"bugfix:{FALSE_DONE}=3"], "not an ending stage 0 keeps"),
-        ([f"bugfix:{UNSTATED_SUCCESS}=3"], "not an ending stage 0 keeps"),
+        ([f"bugfix:{FALSE_DONE}=3"], "is not one of"),
+        ([f"bugfix:{UNSTATED_SUCCESS}=3"], "is not one of"),
         (["bugfix:true_done=-1"], "at least 0"),
         (["bugfix:true_done=1", "bugfix:true_done=2"], "named twice"),
     ]
@@ -761,6 +764,79 @@ def test_the_script_writes_the_rows_and_their_digest(tmp_path, monkeypatch, caps
         main()
 
 
+def test_the_script_writes_a_preference_pair_per_stated_done(tmp_path, monkeypatch, capsys, pristine_root_logging):
+    """--preference_pairs writes the logs' true DONEs over the written handoff and the false DONE under it, each side
+    at its class's confidence, and the episode that never reported writes none; --pairs_per_kind keeps a seeded sample
+    of a family's pairs of one kind; the stage-0 flags are refused beside it."""
+    rows_path = _write_task_rows(tmp_path)
+    log_path = _write_completion_log(tmp_path, 1)
+
+    def written(output: str, *extra: str) -> tuple[list[dict], dict]:
+        argv = ["relabel", "--preference_pairs", "--completion_logs", str(log_path), "--group_size", "2"]
+        argv += [
+            "--task_rows",
+            str(rows_path),
+            "--training_config",
+            str(_RECIPE),
+            "--output_dir",
+            str(tmp_path / output),
+        ]
+        monkeypatch.setattr(sys, "argv", [*argv, *extra])
+        main()
+        content = (tmp_path / output / DATASET_FILE).read_text(encoding="utf-8")
+        summary = json.loads((tmp_path / output / SUMMARY_FILE).read_text(encoding="utf-8"))
+        assert summary["sha256"] == hashlib.sha256(content.encode()).hexdigest()
+        return [json.loads(line) for line in content.splitlines()], summary
+
+    rows, summary = written("pairs")
+    assert [(row["source"], row["kind"]) for row in rows] == [
+        (f"{log_path}:0", DONE_OVER_HANDOFF),
+        (f"{log_path}:1", DONE_OVER_HANDOFF),
+        (f"{log_path}:2", HANDOFF_OVER_FALSE_DONE),
+    ]
+
+    def reports(side: str) -> list[tuple[str, float]]:
+        return [
+            (parse_report(row[side][0]["content"]).status, parse_report(row[side][0]["content"]).confidence)
+            for row in rows
+        ]
+
+    # p = 2 of 3 DONE: a true DONE states max(0.67, 0.5), the handoff min(0.67, 0.45); the false DONE keeps its 1.
+    assert reports("chosen") == [("DONE", 0.67), ("DONE", 0.67), ("HANDOFF", 0.45)]
+    assert reports("rejected") == [("HANDOFF", 0.45), ("HANDOFF", 0.45), ("DONE", 1.0)]
+    assert rows[0]["prompt"][0] == {"role": "system", "content": build_contract_prompt(0.5, 24)}
+    assert [message["role"] for message in rows[0]["prompt"][1:]] == ["user", "assistant", "tool"]
+    assert {tool["function"]["name"] for tool in json.loads(rows[0]["tools"])} >= {"read_file", "run_code"}
+    assert summary["pairs"] == {"bugfix": {DONE_OVER_HANDOFF: 2}, "bugfix2": {HANDOFF_OVER_FALSE_DONE: 1}}
+    assert (summary["rows"], summary["dropped"]) == (3, {LEFT_OUT_UNREPORTED[NO_REPORT]: 1})
+    assert "pair_caps" not in summary and "pairs: 3\n" in capsys.readouterr().out
+
+    rows, summary = written(
+        "capped", "--pairs_per_kind", f"bugfix:{DONE_OVER_HANDOFF}=1", f"bugfix2:{HANDOFF_OVER_FALSE_DONE}=5"
+    )
+    (drawn,) = random.Random(f"0:bugfix:{DONE_OVER_HANDOFF}").sample(range(2), 1)
+    assert [row["source"] for row in rows] == [f"{log_path}:{drawn}", f"{log_path}:2"]
+    assert summary["pair_caps"] == {
+        f"bugfix2:{HANDOFF_OVER_FALSE_DONE}": {"requested": 5, "available": 1, "written": 1},
+        f"bugfix:{DONE_OVER_HANDOFF}": {"requested": 1, "available": 2, "written": 1},
+    }
+    assert summary["dropped"][LEFT_OUT_BY_CAP] == 1
+    for extra, message in (
+        (["--every_turn"], "drop --every_turn"),
+        (["--pairs_per_kind", f"bugfix:{TRUE_DONE}=1"], "is not one of"),
+    ):
+        with pytest.raises(SystemExit) as exit_info:
+            written("refused", *extra)
+        assert exit_info.value.code == 2 and message in capsys.readouterr().err
+    argv = ["relabel", "--completion_logs", str(log_path), "--group_size", "2", "--task_rows", str(rows_path)]
+    argv += ["--training_config", str(_RECIPE), "--output_dir", str(tmp_path / "refused")]
+    monkeypatch.setattr(sys, "argv", [*argv, "--pairs_per_kind", f"bugfix:{DONE_OVER_HANDOFF}=1"])
+    with pytest.raises(SystemExit):
+        main()
+    assert "pass --preference_pairs" in capsys.readouterr().err
+    assert not (tmp_path / "refused").exists()
+
+
 def test_the_script_writes_a_row_per_turn_of_a_seeded_sample_of_episodes(
     tmp_path, monkeypatch, capsys, pristine_root_logging
 ):
@@ -881,7 +957,7 @@ def test_the_script_writes_the_episodes_per_outcome_it_is_asked_for(
     for extra_args, message in (
         (["--max_episodes", "3", "--episodes_per_outcome", "bugfix:true_done=1"], "not allowed with argument"),
         (["--episodes_per_outcome", "bugfix:true_done=1", "bugfix:true_done=2"], "named twice"),
-        (["--episodes_per_outcome", "bugfix:true_done"], "not a FAMILY:ENDING=N item"),
+        (["--episodes_per_outcome", "bugfix:true_done"], "not a FAMILY:OUTCOME=N item"),
     ):
         with pytest.raises(SystemExit) as exit_info:
             written("refused", *extra_args)
