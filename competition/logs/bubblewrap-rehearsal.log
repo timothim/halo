@@ -1,0 +1,115 @@
+Rehearsal of the eval command's bubblewrap sandbox on GitHub-hosted x86_64 runners, image public.ecr.aws/whitecircle/halo:hopper-1.3.0
+Branch bwrap-rehearsal of the private copy (workflow .github/workflows/bwrap-rehearsal.yml, probe .github/rehearsal/jail_probe.py); extracts of the job logs, 2026-12-10 and 2026-12-11 UTC
+
+## Run 48655781989: four runners, eval_lucide.py --sandbox_backend bubblewrap --seed 4 up to its first server call (no server)
+6.8.0-1073-azure
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+seteuid(1) ok
+batch run: (SandboxResult(stdout='', stderr='', returncode=0, timed_out=False, compile_failed=False, error=None, agent_fault=None), True)
+d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  try/tasks/lucide-eval-seed4.jsonl
+expected sha256 of the seed 4 task rows: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+
+6.8.0-1073-azure
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+seteuid(1) ok
+batch run: (SandboxResult(stdout='', stderr='', returncode=0, timed_out=False, compile_failed=False, error=None, agent_fault=None), True)
+d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  try/tasks/lucide-eval-seed4.jsonl
+expected sha256 of the seed 4 task rows: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+
+7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+seteuid(1) ok
+batch run: (SandboxResult(stdout='', stderr='', returncode=0, timed_out=False, compile_failed=False, error=None, agent_fault=None), True)
+d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  try/tasks/lucide-eval-seed4.jsonl
+expected sha256 of the seed 4 task rows: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+
+7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+seteuid(1) ok
+batch run: (SandboxResult(stdout='', stderr='', returncode=0, timed_out=False, compile_failed=False, error=None, agent_fault=None), True)
+d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  try/tasks/lucide-eval-seed4.jsonl
+expected sha256 of the seed 4 task rows: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+
+## Run 48658991553: ubuntu-24.04 beside ubuntu-latest (Ubuntu 26.04.1)
+7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+docker 28.0.4
+runc version 1.5.3
+kernel.apparmor_restrict_unprivileged_unconfined = 0
+ImageOS=ubuntu24 ImageVersion=20261129.29.1
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.unprivileged_userns_clone = 1
+CapInh:	0000000000000000
+CapPrm:	000001ffffffffff
+CapEff:	000001ffffffffff
+CapBnd:	000001ffffffffff
+CapAmb:	0000000000000000
+setgroups: allow
+CapPrm:	00000000000000c0
+CapEff:	00000000000000c0
+CapBnd:	000001ffffffffff
+CapAmb:	00000000000000c0
+setgroups: allow
+setgroups([]) ok
+seteuid(1) ok
+batch run: (SandboxResult(stdout='', stderr='', returncode=0, timed_out=False, compile_failed=False, error=None, agent_fault=None), True)
+
+7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+docker 29.4.2
+runc version 1.5.3
+kernel.apparmor_restrict_unprivileged_unconfined = 1
+ImageOS=ubuntu26 ImageVersion=20261129.15.1
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.unprivileged_userns_clone = 1
+CapInh:	0000000000000000
+CapPrm:	000001ffffffffff
+CapEff:	000001ffffffffff
+CapBnd:	000001ffffffffff
+CapAmb:	0000000000000000
+setgroups: allow
+CapPrm:	00000000000000c0
+CapEff:	00000000000000c0
+CapBnd:	000001ffffffffff
+CapAmb:	00000000000000c0
+setgroups: allow
+PermissionError: [Errno 1] Operation not permitted
+PermissionError: [Errno 1] Operation not permitted
+batch run raised: SandboxInfraError("the batch jail's init exited: PermissionError: [Errno 1] Operation not permitted")
+PermissionError: [Errno 1] Operation not permitted
+PermissionError: [Errno 1] Operation not permitted
+
+## Run 48662023779: Ubuntu 26.04.1, the two AppArmor sysctls turned off one after the other
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+docker 29.4.2
+kernel.apparmor_restrict_unprivileged_unconfined = 1
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.unprivileged_userns_clone = 1
+batch run raised: SandboxInfraError("the batch jail's init exited: PermissionError: [Errno 1] Operation not permitted")
+kernel.apparmor_restrict_unprivileged_unconfined = 0
+batch run raised: SandboxInfraError("the batch jail's init exited: PermissionError: [Errno 1] Operation not permitted")
+kernel.apparmor_restrict_unprivileged_userns = 0
+batch run raised: SandboxInfraError("the batch jail's init exited: PermissionError: [Errno 1] Operation not permitted")
+    raise RuntimeError(
+RuntimeError: bubblewrap sandbox cannot run a submission's tests in one jail (the batch jail's init exited: PermissionError: [Errno 1] Operation not permitted): the jail's init needs bwrap's --as-pid-
+
+## Run 48664085064: Ubuntu 26.04.1, the AppArmor profile attached to /usr/bin/bwrap
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+docker 29.4.2
+bwrap-userns-restrict
+185 profiles are loaded.
+   bwrap
+   unpriv_bwrap
+container label: unconfined
+label inside bwrap: bwrap//&unpriv_bwrap (enforce)
+batch run raised: SandboxInfraError("the batch jail's init exited: PermissionError: [Errno 1] Operation not permitted")
+[  850.696790] audit: type=1400 audit(1796943028.995:192): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3142 comm="python" capability=6  capname="setgid"
+[  850.697423] audit: type=1400 audit(1796943028.996:193): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3141 comm="python" capability=7  capname="setuid"
+unloaded /etc/apparmor.d/bwrap-userns-restrict
+unloaded /etc/apparmor.d/glycin.bwrap
+unloaded /etc/apparmor.d/lxc-unshare
+container label: unconfined
+label inside bwrap: unconfined
+batch run: (SandboxResult(stdout='', stderr='', returncode=0, timed_out=False, compile_failed=False, error=None, agent_fault=None), True)
+d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  try/tasks/lucide-eval-seed4.jsonl
+expected: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485

@@ -55,6 +55,7 @@ docker run --gpus all --init --cap-add SYS_ADMIN --security-opt seccomp=unconfin
 
 - Without the clean mount the jail fails with `Can't mount proc on /newroot/proc`; without `SYS_ADMIN`, with `loopback: Failed RTM_NEWADDR`.
 - The constructor probes once, so a blocked jail fails at construction.
+- A host whose AppArmor attaches a profile to `/usr/bin/bwrap` by path (Ubuntu 26.04's `bwrap-userns-restrict`) applies it inside an unconfined or privileged container too, and its `unpriv_bwrap` profile denies the batch jail's init `CAP_SETUID` and `CAP_SETGID`: the constructor raises `the batch jail's init exited: PermissionError`. Unload it on the host, `sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict`.
 - On several nodes, every container that hosts environment actors needs the same setup.
 
 ### Inside the jail

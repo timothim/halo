@@ -45,7 +45,7 @@ python scripts/environments/inference/eval_lucide.py \
     --seed 4 --output_dir /tmp/lucide-eval/trained
 ```
 
-The command scores the model vLLM serves under its Hub id on one GPU; one seed took 12 minutes at most on an H200. The server command for each model, the container rights `bubblewrap` asks for, the paired report and the training command are in `notes` in `submission.yaml`. Our numbers come from the Modal sandbox: compare the `task_rows_sha256` the report prints with ours.
+The command scores the model vLLM serves under its Hub id on one GPU; one seed took 12 minutes at most on an H200. The server command for each model, the container rights `bubblewrap` asks for, the paired report and the training command are in `notes` in `submission.yaml`. Our numbers come from the Modal sandbox: compare the `task_rows_sha256` the report prints with ours. On an Ubuntu 26.04 host, first run `sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict`.
 
 ## What it builds on
 
@@ -60,7 +60,7 @@ The command scores the model vLLM serves under its Hub id on one GPU; one seed t
 - One training run, one sample per row, Lucide's own generated tasks only. A general-capability check found no loss on GSM8K and MMLU; on IFEval and simple BFCL calls its intervals reach -0.075 and -0.055.
 - Four further models, a GRPO run by itself, and a cloud model taking the handoffs are in `limitations` in the manifest: none beat the submitted model on seeds 1 to 3.
 - A text comparison of the 42 reference modules with the Python standard library and 114 PyPI packages found no copied code; it covers that corpus only (`competition/logs/reference-module-provenance.log`).
-- The `bubblewrap` command above and the server's `docker run` form have not been run on these models, and the SFT run's seed is not recorded.
+- Under `bubblewrap` the command was rehearsed up to its first server call: on Ubuntu 22.04.5 and 24.04.5 hosts it writes the seed 4 task rows our evaluation played. On an Ubuntu 26.04.1 host it stops at sandbox construction until the host unloads its AppArmor profile for `bwrap` (`competition/logs/bubblewrap-rehearsal.log`). A full seed under `bubblewrap` has not been played, and the SFT run's seed is not recorded.
 
 ## Acknowledgment
 
