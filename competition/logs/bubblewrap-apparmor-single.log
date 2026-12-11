@@ -1,0 +1,40 @@
+Ubuntu 26.04 runner: is unloading ONLY /etc/apparmor.d/bwrap-userns-restrict enough for Halo's bubblewrap sandbox?  YES.
+Run: https://github.com/timothim/halo-private/actions/runs/48751887469 (workflow bwrap-apparmor, branch bwrap-rehearsal,
+commit a4280eb0, runs-on ubuntu-latest), conclusion success, 2026-12-11.
+Image public.ecr.aws/whitecircle/halo:hopper-1.3.0; container flags --init --cap-add SYS_ADMIN
+--security-opt seccomp=unconfined --security-opt apparmor=unconfined, proc at /run/fullproc, checkout mounted read-only.
+
+Host
+  7.0.0-1020-azure
+  PRETTY_NAME="Ubuntu 26.04.1 LTS"
+  nproc 2
+  docker 29.4.2
+  runc version 1.5.3
+  ImageOS=ubuntu26 ImageVersion=20261129.15.1
+  /etc/apparmor.d entries naming bwrap/unshare/userns: bwrap-userns-restrict, glycin.bwrap, lxc-unshare, lxc-usernsexec, unprivileged_userns
+  before: 185 profiles are loaded.  (bwrap-related: :glycin:bwrap, bwrap, unpriv_bwrap, lxc-unshare)
+
+(a) host as shipped -- sandbox refuses to start (expected)
+  (a) container label: unconfined
+  (a) label inside bwrap: bwrap//&unpriv_bwrap (enforce)
+  (a) batch run raised: SandboxInfraError("the batch jail's init exited: PermissionError: [Errno 1] Operation not permitted")
+  (a) dmesg: apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3047 comm="python" capability=6  capname="setgid"
+  (a) dmesg: apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3046 comm="python" capability=7  capname="setuid"
+
+(b) sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict ONLY -- sandbox starts
+  (b) unloaded /etc/apparmor.d/bwrap-userns-restrict only
+  (b) after: 183 profiles are loaded.  (still loaded: :glycin:bwrap, lxc-unshare; bwrap and unpriv_bwrap gone)
+  (b) container label: unconfined
+  (b) label inside bwrap: unconfined
+  (b) batch run: (SandboxResult(stdout='', stderr='', returncode=0, timed_out=False, compile_failed=False, error=None, agent_fault=None), True)
+  (b) dmesg showed only the two DENIED lines of (a) (same timestamps, 993.18 s); no new denial.
+
+(c) eval command, seed 4, bubblewrap, up to the server call (--base_url http://127.0.0.1:9/v1, nothing listening)
+  (c) INFO Wrote 100 rows of eval seed 4 to /out/try/tasks/lucide-eval-seed4.jsonl, sha256 d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+  (c) openai.APIConnectionError: Connection error.   (repeated, one per episode, as expected with no server)
+  (c) INFO Wrote 100 trajectories to /out/try/timothim-lucide-gpt-oss-20b-turns-wc__lucide__seed4.jsonl
+  (c) sha256 d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  .../out/try/tasks/lucide-eval-seed4.jsonl
+  (c) expected: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+
+Conclusion: the dossier's single command is sufficient; glycin.bwrap and lxc-unshare need not be unloaded.
+Side note: with no server, the eval still writes 100 trajectory rows (connection errors per episode) instead of stopping.

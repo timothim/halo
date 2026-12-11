@@ -53,7 +53,7 @@ The command scores the model vLLM serves under its Hub id; one seed took 12 minu
 - The utility gain leans on seed 5, and the confidence separates solved from unsolved episodes no better than the base model's (AUROC 0.613 against 0.605).
 - In 3 episodes the trained model edited an input file and then claimed `DONE`.
 - One training run, on Lucide's own tasks only. The same method on Qwen3.5-9B did worse than its base; `limitations` in the manifest has the other models tried.
-- A full seed under `bubblewrap` has not been played: the command was rehearsed up to its first server call, on Ubuntu 22.04.5 and 24.04.5 hosts. The SFT run's seed is not recorded.
+- Under `bubblewrap` one seed was played, seed 4 for the trained model on an Ubuntu 24.04.5 host: 70 correct endings of 100, against 65 for our Modal-sandbox run of that seed. The base model was not played under it. The SFT run's seed is not recorded.
 
 ## Acknowledgment
 

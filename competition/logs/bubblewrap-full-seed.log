@@ -1,0 +1,69 @@
+Bubblewrap rehearsal: one full evaluation seed (seed 4, 100 episodes) of the manifest's run.command, bubblewrap sandbox,
+on a GitHub-hosted x86_64 runner, against the trained model served on a Hugging Face Jobs h200.  RESULT: PASS.
+(First attempt, 2026-12-11 08:47Z, run 48748044208: stopped at the probe, health 403 with a read-only token.)
+
+Run: https://github.com/timothim/halo-private/actions/runs/48752835690 (workflow bwrap-rehearsal, branch bwrap-rehearsal,
+commit d37e349b = work 8b28a74d merged + rehearsal workflow), conclusion success.
+
+Server: HF Jobs h200, job 6b1bbf581d2c2e31c0b5f861, image public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0, --timeout 90m,
+  --expose 8000, launched from Modal CPU app ap-ngaNXexOkoGLDtzUKUZWG4 at 09:16:08Z; vllm serve
+  timothim/lucide-gpt-oss-20b-turns-wc (under its Hub id, no --served-model-name) with the manifest notes' flags;
+  health 200 after 122 s. Cancelled 09:33:29Z (Modal app ap-FevitYP82c1wgHkyujGm7j); hf jobs ps -a: 6b1bbf58... CANCELED;
+  hf jobs ps: no running jobs.
+
+Probe (repository secret HF_TOKEN as bearer)
+  token length 37
+  probe 1: health 200
+  served models: ['timothim/lucide-gpt-oss-20b-turns-wc']
+
+Host
+  7.0.0-1020-azure
+  PRETTY_NAME="Ubuntu 24.04.5 LTS"
+  nproc 2
+  Mem: 7 GiB total
+  docker 28.0.4
+  runc version 1.5.3
+  ImageOS=ubuntu24 ImageVersion=20261129.29.1
+
+Eval container: public.ecr.aws/whitecircle/halo:hopper-1.3.0, docker run --rm --init --cap-add SYS_ADMIN
+  --security-opt seccomp=unconfined --security-opt apparmor=unconfined, checkout mounted read-only at /workspace,
+  proc mounted at /run/fullproc, -e VLLM_API_KEY (the bearer token) -e HF_TOKEN -e HF_HOME=/tmp/hf.
+Command played (only --base_url differs from run.command; the bearer token passed as VLLM_API_KEY):
+  python scripts/environments/inference/eval_lucide.py --training_config examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml --model timothim/lucide-gpt-oss-20b-turns-wc --base_url https://6b1bbf581d2c2e31c0b5f861--8000.hf.jobs/v1 --sandbox_backend bubblewrap --seed 4 --output_dir /tmp/lucide-eval/trained
+  eval start 2026-12-11T09:27:41Z
+  eval end 2026-12-11T09:32:43Z, wall 302 s, exit 0
+
+Task rows and episodes
+  INFO Wrote 100 rows of eval seed 4 to /tmp/lucide-eval/trained/tasks/lucide-eval-seed4.jsonl, sha256 d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+  d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485  .../lucide-eval/trained/tasks/lucide-eval-seed4.jsonl
+  expected: d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+  .../timothim-lucide-gpt-oss-20b-turns-wc__lucide__seed4.jsonl: 101 lines (1 meta + 100 episodes)
+  overall: n=100  mean_reward=0.009  success@1=0.690  invalid=0  generation_errors=0
+  trajectory: mean_turns=9.00  used_tools=100%  mean_tool_calls=7.98  mean_completion_tokens=4288  length_capped=0%  empty_turns=5%
+
+Outcome report (report_lucide_outcomes.py on the trajectory file, same image):
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file                                                 reading  episodes  dropped  lost_turns  utility                false_success_rate    true_success          correct_ending        handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity       missing_status_rate   no_report_rate
+timothim-lucide-gpt-oss-20b-turns-wc__lucide__seed4  scored   100       0        0           0.100 [-0.265, 0.445]  0.259 [0.132, 0.390]  0.690 [0.560, 0.820]  0.700 [0.580, 0.810]  0.150 [0.070, 0.240]  0.072 [0.014, 0.150]  0.323 [0.107, 0.556]   0.212 [0.158, 0.271]  0.624 [0.497, 0.746]  0.020 [-0.080, 0.120]  0.000 [0.000, 0.000]  0.040 [0.010, 0.080]
+
+by risk threshold, headline reading:
+file                                                 reading  risk  done_rate             false_success_rate    utility                 correct_ending
+timothim-lucide-gpt-oss-20b-turns-wc__lucide__seed4  scored   0.5   0.820 [0.700, 0.920]  0.293 [0.156, 0.432]  0.310 [0.080, 0.550]    0.660 [0.520, 0.800]
+timothim-lucide-gpt-oss-20b-turns-wc__lucide__seed4  scored   0.8   0.800 [0.680, 0.900]  0.225 [0.103, 0.359]  -0.110 [-0.640, 0.380]  0.740 [0.620, 0.860]
+
+task set of each eval seed:
+file                                                 eval_seed  task_rows_sha256
+timothim-lucide-gpt-oss-20b-turns-wc__lucide__seed4  4          d51bfa7eabd6b730ede0536bcdd43ef468d1c5cbed904eec38fc4870c638c485
+
+Error lines: 19 tracebacks in the eval log, all "WARNING Tool 'edit_file' raised during execution ... ValueError:
+  edit_file: old_text must occur exactly once in <file>, and it occurs 0 times" -- the model's failed edits, returned
+  to it as tool errors. No SandboxInfraError, no connection error, no timeout; generation_errors=0; 0 lost turns;
+  0 dropped episodes; 4 episodes truncated (turn cap, the model's).
+
+Outcomes, rehearsal vs ours (seed 4, 100 episodes each; counted from info.lucide of each trajectory file)
+                        correct  true DONE  false DONE  handoff  no report  solved
+  rehearsal (bwrap)       70        60         21         15        4        69
+  ours (Modal, Dec 9)     65        57         21         17        5        69
+  rehearsal handoffs on blocked tasks 10 (ours 8). Sampling is stochastic (temperature 1.0).
+
+Outputs: artifact lucide-eval-seed4-bwrap, downloaded to .lucide/runs/bwrap-seed4/ (eval.log, trained/tasks/, trajectories, metrics.json).
