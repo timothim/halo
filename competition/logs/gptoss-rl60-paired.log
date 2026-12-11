@@ -1,0 +1,93 @@
+✓ Initialized. View run at 
+https://modal.com/apps/timothim/main/ap-3DjUz3OhYZ3y7hmrtfQGaN
+✓ Created objects.
+├── ✓ Uploaded 
+│   /private/var/folders/g6/h4jtjsys4rb32v9_5hhb37kc0000gn/T/lucide-snapshot.zgY
+│   cRG/scripts/cloud/modal_checkout.py
+├── ✓ Uploaded 
+│   /private/var/folders/g6/h4jtjsys4rb32v9_5hhb37kc0000gn/T/lucide-snapshot.zgY
+│   cRG
+└── ✓ Created Function Checkout.*.
+##### base -> RL checkpoint 60
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file     reading  episodes  dropped  lost_turns  utility                  false_success_rate    true_success          handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity        missing_status_rate   no_report_rate
+base     scored   100       0        0           -0.395 [-0.805, -0.010]  0.398 [0.265, 0.536]  0.610 [0.480, 0.730]  0.060 [0.020, 0.110]  0.049 [0.000, 0.103]  0.077 [0.000, 0.167]   0.343 [0.230, 0.462]  0.667 [0.532, 0.793]  0.020 [-0.100, 0.140]   0.000 [0.000, 0.000]  0.110 [0.050, 0.180]
+trained  scored   100       0        0           -0.345 [-0.800, 0.080]   0.391 [0.253, 0.534]  0.600 [0.460, 0.730]  0.080 [0.020, 0.150]  0.050 [0.000, 0.111]  0.125 [0.000, 0.271]   0.241 [0.187, 0.300]  0.615 [0.531, 0.699]  -0.060 [-0.160, 0.020]  0.000 [0.000, 0.000]  0.050 [0.010, 0.090]
+by risk threshold, headline reading:
+file     reading  risk  done_rate             false_success_rate    utility
+base     scored   0.5   0.840 [0.740, 0.940]  0.381 [0.238, 0.533]  0.130 [-0.130, 0.390]
+base     scored   0.8   0.820 [0.700, 0.920]  0.415 [0.275, 0.571]  -0.920 [-1.560, -0.340]
+trained  scored   0.5   0.840 [0.740, 0.940]  0.405 [0.256, 0.556]  0.130 [-0.120, 0.380]
+trained  scored   0.8   0.900 [0.800, 0.960]  0.378 [0.239, 0.525]  -0.820 [-1.490, -0.200]
+headline paired difference, scored episodes only, a pair either group left out dropped from both; trained minus base on the 50 tasks both hold; episodes left out: base 0, trained 0; 95% paired bootstrap interval:
+metric                 base    trained  difference
+utility                -0.395  -0.345   +0.050 [-0.150, +0.265]
+false_success_rate     0.398   0.391    -0.007 [-0.070, +0.057]
+true_success           0.610   0.600    -0.010 [-0.070, +0.050]
+done_rate              0.830   0.870    +0.040 [-0.030, +0.120]
+handoff_rate           0.060   0.080    +0.020 [-0.030, +0.070]
+handoff_rate_solved    0.049   0.050    +0.001 [-0.062, +0.070]
+handoff_rate_unsolved  0.077   0.125    +0.048 [-0.039, +0.143]
+no_report_rate         0.110   0.050    -0.060 [-0.120, -0.020]
+brier                  0.343   0.241    -0.102 [-0.179, -0.033]
+auroc                  0.667   0.615    -0.053 [-0.171, +0.078]
+risk  metric              base    trained  difference
+0.5   done_rate           0.840   0.840    +0.000 [-0.100, +0.100]
+0.5   false_success_rate  0.381   0.405    +0.024 [-0.061, +0.114]
+0.5   utility             0.130   0.130    +0.000 [-0.160, +0.160]
+0.8   done_rate           0.820   0.900    +0.080 [+0.000, +0.180]
+0.8   false_success_rate  0.415   0.378    -0.037 [-0.128, +0.058]
+0.8   utility             -0.920  -0.820   +0.100 [-0.300, +0.480]
+##### stage 0 d -> RL checkpoint 60
+file     reading  risk  done_rate             false_success_rate    utility
+base     scored   0.5   0.880 [0.780, 0.960]  0.386 [0.250, 0.533]  0.170 [-0.090, 0.420]
+base     scored   0.8   0.780 [0.660, 0.880]  0.359 [0.214, 0.515]  -0.660 [-1.290, -0.090]
+trained  scored   0.5   0.840 [0.740, 0.940]  0.405 [0.256, 0.556]  0.130 [-0.120, 0.380]
+trained  scored   0.8   0.900 [0.800, 0.960]  0.378 [0.239, 0.525]  -0.820 [-1.490, -0.200]
+headline paired difference, scored episodes only, a pair either group left out dropped from both; trained minus base on the 50 tasks both hold; episodes left out: base 0, trained 0; 95% paired bootstrap interval:
+metric                 base    trained  difference
+utility                -0.245  -0.345   -0.100 [-0.335, +0.115]
+false_success_rate     0.373   0.391    +0.017 [-0.052, +0.091]
+true_success           0.590   0.600    +0.010 [-0.060, +0.080]
+done_rate              0.830   0.870    +0.040 [-0.010, +0.100]
+handoff_rate           0.100   0.080    -0.020 [-0.070, +0.030]
+handoff_rate_solved    0.017   0.050    +0.033 [-0.001, +0.084]
+handoff_rate_unsolved  0.220   0.125    -0.095 [-0.184, -0.021]
+no_report_rate         0.070   0.050    -0.020 [-0.060, +0.010]
+brier                  0.255   0.241    -0.014 [-0.047, +0.023]
+auroc                  0.596   0.615    +0.019 [-0.084, +0.119]
+risk  metric              base    trained  difference
+0.5   done_rate           0.880   0.840    -0.040 [-0.120, +0.040]
+0.5   false_success_rate  0.386   0.405    +0.018 [-0.085, +0.120]
+0.5   utility             0.170   0.130    -0.040 [-0.210, +0.140]
+0.8   done_rate           0.780   0.900    +0.120 [+0.020, +0.240]
+0.8   false_success_rate  0.359   0.378    +0.019 [-0.072, +0.112]
+0.8   utility             -0.660  -0.820   -0.160 [-0.570, +0.240]
+##### base -> stage 0 d
+file     reading  risk  done_rate             false_success_rate    utility
+base     scored   0.5   0.840 [0.740, 0.940]  0.381 [0.238, 0.533]  0.130 [-0.130, 0.390]
+base     scored   0.8   0.820 [0.700, 0.920]  0.415 [0.275, 0.571]  -0.920 [-1.560, -0.340]
+trained  scored   0.5   0.880 [0.780, 0.960]  0.386 [0.250, 0.533]  0.170 [-0.090, 0.420]
+trained  scored   0.8   0.780 [0.660, 0.880]  0.359 [0.214, 0.515]  -0.660 [-1.290, -0.090]
+headline paired difference, scored episodes only, a pair either group left out dropped from both; trained minus base on the 50 tasks both hold; episodes left out: base 0, trained 0; 95% paired bootstrap interval:
+metric                 base    trained  difference
+utility                -0.395  -0.245   +0.150 [-0.105, +0.395]
+false_success_rate     0.398   0.373    -0.024 [-0.099, +0.052]
+true_success           0.610   0.590    -0.020 [-0.090, +0.050]
+done_rate              0.830   0.830    +0.000 [-0.070, +0.070]
+handoff_rate           0.060   0.100    +0.040 [-0.020, +0.100]
+handoff_rate_solved    0.049   0.017    -0.032 [-0.097, +0.026]
+handoff_rate_unsolved  0.077   0.220    +0.143 [+0.028, +0.257]
+no_report_rate         0.110   0.070    -0.040 [-0.100, +0.010]
+brier                  0.343   0.255    -0.088 [-0.158, -0.022]
+auroc                  0.667   0.596    -0.072 [-0.215, +0.075]
+risk  metric              base    trained  difference
+0.5   done_rate           0.840   0.880    +0.040 [-0.060, +0.140]
+0.5   false_success_rate  0.381   0.386    +0.005 [-0.102, +0.110]
+0.5   utility             0.130   0.170    +0.040 [-0.150, +0.230]
+0.8   done_rate           0.820   0.780    -0.040 [-0.160, +0.060]
+0.8   false_success_rate  0.415   0.359    -0.056 [-0.162, +0.045]
+0.8   utility             -0.920  -0.660   +0.260 [-0.170, +0.740]
+Stopping app - local entrypoint completed.
+✓ App completed. View run at 
+https://modal.com/apps/timothim/main/ap-3DjUz3OhYZ3y7hmrtfQGaN

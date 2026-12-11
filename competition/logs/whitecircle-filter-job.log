@@ -1,0 +1,5 @@
+White Circle filter job on the 1,375 RL episodes the hidden tests kept, recounted Dec 11 2026 from its verdict file
+(.lucide/whitecircle/ref/verdicts.jsonl, published as whitecircle/verdicts.jsonl in the training dataset):
+episodes: 1375; scored: 1375; flagged by any of the four policies: 176
+the rows' requests field, summed: 3513.001
+at $0.0025 a request: $8.78

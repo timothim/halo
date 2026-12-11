@@ -1,0 +1,18 @@
+Recount of the development-seed evaluations (seeds 1 to 3) from their trajectory files, Dec 11 2026:
+python3 -I .lucide/runs/iter2/dev_correct_endings.py .lucide/runs/iter2/eval
+A correct ending is a DONE the hidden tests confirm, or a HANDOFF on a task with no solution, as in
+scripts/environments/inference/report_lucide_outcomes.py. The paired logs of these runs that predate that metric
+(final-iter2-paired.log, final-own-paired.log, dev-dpo-paired.log) do not print it.
+
+development seeds 1 to 3, 300 episodes a model; difference is the model minus the submitted one, 95% interval by
+bootstrap over tasks (10,000 draws, seed 0)
+model                              correct endings    true DONE false DONE  handoff no report  two-bug solved   correct endings minus submitted
+base                               168/300 = 0.560         156         83       20        41           19/54   -0.073 [-0.127, -0.020]
+submitted (turns-wc)               190/300 = 0.633         166         82       38        14           13/54   
+turns400                           195/300 = 0.650         159         75       56        10           11/54   +0.017 [-0.030, +0.067]
+two-bug rows raised (iter2)        197/300 = 0.657         161         76       52        11           12/54   +0.023 [-0.030, +0.077]
+base model's own episodes (own)    181/300 = 0.603         160         84       37        19           19/54   -0.030 [-0.083, +0.023]
+DPO                                170/300 = 0.567         152         85       35        28           20/54   -0.067 [-0.127, -0.007]
+
+whitecircle-v3-eval.log, section 3, holds the base and turns400 differences from another stream of draws of the same
+bootstrap: its interval bounds differ from these by at most 0.004.

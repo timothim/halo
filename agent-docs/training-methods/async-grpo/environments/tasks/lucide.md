@@ -191,7 +191,7 @@ docker run -d --rm --name lucide-vllm --gpus '"device=0"' --ipc=host --network=h
 
 The trained model is a merged checkpoint on the Hub: the same line serves it with its Hub id in place of `Qwen/Qwen3.5-9B`, under the same `--served-model-name`. Give each model its own `--output_dir`.
 
-On `bubblewrap`, the eval runs in the training image (`:hopper` or `:blackwell`, as the host's GPUs) with the rights `bubblewrap` needs and a clean proc mounted before it starts ([Bubblewrap setup](../sandbox.md#bubblewrap-setup)). It uses no GPU. `--network=host` reaches the server. The checkout is mounted at `/workspace`, where the image keeps its own copy of Halo on `PYTHONPATH`; that copy is the release the image was built from, which holds no `eval_lucide.py`.
+On `bubblewrap`, the eval runs in the training image (`:hopper-1.3.0` or `:blackwell-1.3.0`, as the host's GPUs) with the rights `bubblewrap` needs and a clean proc mounted before it starts ([Bubblewrap setup](../sandbox.md#bubblewrap-setup)). It uses no GPU. `--network=host` reaches the server. The checkout is mounted at `/workspace`, where the image keeps its own copy of Halo on `PYTHONPATH`; that copy is the release the image was built from, which holds no `eval_lucide.py`.
 
 ```bash
 docker run --rm --init --network=host --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
