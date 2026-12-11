@@ -182,7 +182,7 @@ Two containers run it, both started from the root of the checkout. The vLLM serv
 
 ```bash
 docker run -d --rm --name lucide-vllm --gpus '"device=0"' --ipc=host --network=host \
-    -v "$PWD/jinja-templates:/jinja-templates:ro" public.ecr.aws/whitecircle/halo:vllm-0.32.0 \
+    -v "$PWD/jinja-templates:/jinja-templates:ro" public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 \
     Qwen/Qwen3.5-9B --served-model-name lucide --port 8000 \
     --enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 \
     --chat-template /jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja \
@@ -196,7 +196,7 @@ On `bubblewrap`, the eval runs in the training image (`:hopper` or `:blackwell`,
 ```bash
 docker run --rm --init --network=host --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
     --security-opt apparmor=unconfined -v "$PWD:/workspace" -w /workspace -v <scratch>:<scratch> \
-    public.ecr.aws/whitecircle/halo:hopper bash -lc "mkdir -p /run/fullproc && \
+    public.ecr.aws/whitecircle/halo:hopper-1.3.0 bash -lc "mkdir -p /run/fullproc && \
     mount -t proc proc /run/fullproc && exec python scripts/environments/inference/eval_lucide.py \
     --training_config examples/grpo/environmental/qwen3_5/vllm/qwen3.5-9b-lucide-lora.yaml \
     --model lucide --base_url http://localhost:8000/v1 --seed 1 --output_dir <scratch>/lucide-eval/base"
