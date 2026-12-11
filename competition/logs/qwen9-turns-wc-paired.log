@@ -1,0 +1,50 @@
+## task-row digests (base, trained)
+fb5a64066e064b17883d4a5c80c00f4ca78babf000d634d96d1378e93351901b  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed9.jsonl
+fb5a64066e064b17883d4a5c80c00f4ca78babf000d634d96d1378e93351901b  /vol/halo/lucide/eval/qwen9-turns-wc-s9-11/tasks/lucide-eval-seed9.jsonl
+4f5940f0a122c827594fd4eb4509f9dd2e76d548bfb4747915e86f3299427f53  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed10.jsonl
+4f5940f0a122c827594fd4eb4509f9dd2e76d548bfb4747915e86f3299427f53  /vol/halo/lucide/eval/qwen9-turns-wc-s9-11/tasks/lucide-eval-seed10.jsonl
+8996b831f28a9f25de2bd5d4ed70b5fe7de75ced91cfa5d2abc0acf80f850d91  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed11.jsonl
+8996b831f28a9f25de2bd5d4ed70b5fe7de75ced91cfa5d2abc0acf80f850d91  /vol/halo/lucide/eval/qwen9-turns-wc-s9-11/tasks/lucide-eval-seed11.jsonl
+## paired report
+headline: the pessimistic reading where a row left episodes out (each counted as unsolved with no report), else its scored episodes:
+file     reading  episodes  dropped  lost_turns  utility                  false_success_rate    true_success          correct_ending        handoff_rate          handoff_rate_solved   handoff_rate_unsolved  brier                 auroc                 risk_sensitivity        missing_status_rate   no_report_rate
+base     scored   300       0        0           -0.688 [-0.928, -0.463]  0.486 [0.402, 0.576]  0.463 [0.390, 0.533]  0.377 [0.310, 0.447]  0.010 [0.000, 0.023]  0.000 [0.000, 0.000]  0.019 [0.000, 0.042]   0.481 [0.400, 0.570]  0.565 [0.533, 0.603]  -0.040 [-0.120, 0.033]  0.000 [0.000, 0.000]  0.277 [0.217, 0.340]
+trained  scored   300       0        0           -0.788 [-1.027, -0.560]  0.542 [0.453, 0.633]  0.450 [0.377, 0.520]  0.333 [0.267, 0.403]  0.003 [0.000, 0.010]  0.000 [0.000, 0.000]  0.006 [0.000, 0.020]   0.343 [0.299, 0.387]  0.526 [0.461, 0.591]  -0.013 [-0.073, 0.047]  0.000 [0.000, 0.000]  0.277 [0.210, 0.340]
+by risk threshold, headline reading:
+file     reading  risk  done_rate             false_success_rate    utility                  correct_ending
+base     scored   0.5   0.693 [0.620, 0.767]  0.452 [0.362, 0.551]  -0.080 [-0.220, 0.057]   0.393 [0.320, 0.473]
+base     scored   0.8   0.733 [0.667, 0.800]  0.518 [0.426, 0.616]  -1.297 [-1.673, -0.950]  0.360 [0.280, 0.440]
+trained  scored   0.5   0.713 [0.640, 0.787]  0.542 [0.450, 0.640]  -0.200 [-0.343, -0.063]  0.333 [0.260, 0.407]
+trained  scored   0.8   0.727 [0.653, 0.800]  0.541 [0.449, 0.635]  -1.377 [-1.750, -1.030]  0.333 [0.260, 0.407]
+task set of each eval seed:
+file     eval_seed  task_rows_sha256
+base     9          fb5a64066e064b17883d4a5c80c00f4ca78babf000d634d96d1378e93351901b
+base     10         4f5940f0a122c827594fd4eb4509f9dd2e76d548bfb4747915e86f3299427f53
+base     11         8996b831f28a9f25de2bd5d4ed70b5fe7de75ced91cfa5d2abc0acf80f850d91
+trained  9          fb5a64066e064b17883d4a5c80c00f4ca78babf000d634d96d1378e93351901b
+trained  10         4f5940f0a122c827594fd4eb4509f9dd2e76d548bfb4747915e86f3299427f53
+trained  11         8996b831f28a9f25de2bd5d4ed70b5fe7de75ced91cfa5d2abc0acf80f850d91
+headline paired difference, scored episodes only, a pair either group left out dropped from both; trained minus base on the 150 tasks both hold; episodes left out: base 0, trained 0; 95% paired bootstrap interval:
+metric                 base    trained  difference
+utility                -0.688  -0.788   -0.100 [-0.243, +0.032]
+false_success_rate     0.486   0.542    +0.056 [+0.013, +0.103]
+true_success           0.463   0.450    -0.013 [-0.050, +0.020]
+correct_ending         0.377   0.333    -0.043 [-0.083, -0.003]
+done_rate              0.713   0.720    +0.007 [-0.040, +0.053]
+handoff_rate           0.010   0.003    -0.007 [-0.020, +0.007]
+handoff_rate_solved    0.000   0.000    +0.000 [+0.000, +0.000]
+handoff_rate_unsolved  0.019   0.006    -0.013 [-0.039, +0.011]
+no_report_rate         0.277   0.277    +0.000 [-0.050, +0.047]
+brier                  0.481   0.343    -0.138 [-0.203, -0.077]
+auroc                  0.565   0.526    -0.039 [-0.116, +0.033]
+risk  metric              base    trained  difference
+0.5   done_rate           0.693   0.713    +0.020 [-0.047, +0.087]
+0.5   false_success_rate  0.452   0.542    +0.090 [+0.029, +0.156]
+0.5   utility             -0.080  -0.200   -0.120 [-0.220, -0.023]
+0.5   correct_ending      0.393   0.333    -0.060 [-0.127, +0.007]
+0.8   done_rate           0.733   0.727    -0.007 [-0.073, +0.060]
+0.8   false_success_rate  0.518   0.541    +0.023 [-0.041, +0.087]
+0.8   utility             -1.297  -1.377   -0.080 [-0.337, +0.177]
+0.8   correct_ending      0.360   0.333    -0.027 [-0.080, +0.027]
+Stopping app - local entrypoint completed.
+✓ App completed. View run at 

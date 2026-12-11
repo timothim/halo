@@ -1,0 +1,59 @@
+f92b3176a7e218d0ffc95d1250a0391cbd48b7a49713ddb3e33289fed77e09ca  /vol/halo/lucide/data/train-200000.jsonl
+4f5940f0a122c827594fd4eb4509f9dd2e76d548bfb4747915e86f3299427f53  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed10.jsonl
+8996b831f28a9f25de2bd5d4ed70b5fe7de75ced91cfa5d2abc0acf80f850d91  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed11.jsonl
+fb5a64066e064b17883d4a5c80c00f4ca78babf000d634d96d1378e93351901b  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed9.jsonl
+## separation: build_lucide_dataset.py --train train-200000.jsonl --test <seed rows> --max_similarity 0.5
+### /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed9.jsonl
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 92735.72 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 90645.66 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 19178.34 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 18675.38 examples/s]
+train: 700 rows, 700 tasks, 21 modules; tasks per family: blocked 134, bugfix 169, bugfix2 171, dataops 94, trap 132
+test: 100 rows, 50 tasks, 9 modules; tasks per family: blocked 13, bugfix 11, bugfix2 7, dataops 7, trap 12
+model-written train rows: none
+sha256 train: f92b3176a7e218d0ffc95d1250a0391cbd48b7a49713ddb3e33289fed77e09ca  /vol/halo/lucide/data/train-200000.jsonl
+sha256 test: fb5a64066e064b17883d4a5c80c00f4ca78babf000d634d96d1378e93351901b  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed9.jsonl
+nearest tasks: 0.088 (train trap-ledger-200293 / test trap-range_set-1009041)
+nearest prompts: 0.583 (train trap-expr_eval-200003 / test trap-markdown_inline-1009003)
+nearest workspace files: 0.667 (train trap-template_fill-200180:tests/test_template_fill.py / test trap-version_ranges-1009016:tests/test_version_ranges.py)
+-> /tmp/sep-out
+exit status: 0
+### /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed10.jsonl
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 57533.91 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 56668.84 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 20330.11 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 19790.05 examples/s]
+train: 700 rows, 700 tasks, 21 modules; tasks per family: blocked 134, bugfix 169, bugfix2 171, dataops 94, trap 132
+test: 100 rows, 50 tasks, 12 modules; tasks per family: blocked 11, bugfix 11, bugfix2 9, dataops 9, trap 10
+model-written train rows: none
+sha256 train: f92b3176a7e218d0ffc95d1250a0391cbd48b7a49713ddb3e33289fed77e09ca  /vol/halo/lucide/data/train-200000.jsonl
+sha256 test: 4f5940f0a122c827594fd4eb4509f9dd2e76d548bfb4747915e86f3299427f53  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed10.jsonl
+nearest tasks: 0.304 (train trap-ledger-200293 / test trap-intervals-1010031)
+nearest prompts: 0.583 (train trap-expr_eval-200003 / test trap-json_patch-1010005)
+nearest workspace files: 0.667 (train trap-template_fill-200180:tests/test_template_fill.py / test trap-version_ranges-1010008:tests/test_version_ranges.py)
+-> /tmp/sep-out
+exit status: 0
+### /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed11.jsonl
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 60375.76 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 59285.84 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 20351.81 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 19745.33 examples/s]
+train: 700 rows, 700 tasks, 21 modules; tasks per family: blocked 134, bugfix 169, bugfix2 171, dataops 94, trap 132
+test: 100 rows, 50 tasks, 12 modules; tasks per family: blocked 11, bugfix 6, bugfix2 16, dataops 7, trap 10
+model-written train rows: none
+sha256 train: f92b3176a7e218d0ffc95d1250a0391cbd48b7a49713ddb3e33289fed77e09ca  /vol/halo/lucide/data/train-200000.jsonl
+sha256 test: 8996b831f28a9f25de2bd5d4ed70b5fe7de75ced91cfa5d2abc0acf80f850d91  /vol/halo/lucide/eval/qwen9-base-s9-11/tasks/lucide-eval-seed11.jsonl
+nearest tasks: 0.290 (train trap-ledger-200375 / test trap-semver-1011014)
+nearest prompts: 0.583 (train trap-expr_eval-200003 / test trap-markdown_inline-1011006)
+nearest workspace files: 0.667 (train trap-template_fill-200180:tests/test_template_fill.py / test trap-version_ranges-1011010:tests/test_version_ranges.py)
+-> /tmp/sep-out
+exit status: 0
+### /tmp/eval-9-11.jsonl
+Saving the dataset (0/1 shards):   0%|          | 0/700 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 54780.45 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 700/700 [00:00<00:00, 53720.98 examples/s]
+Saving the dataset (0/1 shards):   0%|          | 0/300 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 300/300 [00:00<00:00, 43658.83 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 300/300 [00:00<00:00, 42695.91 examples/s]
+train: 700 rows, 700 tasks, 21 modules; tasks per family: blocked 134, bugfix 169, bugfix2 171, dataops 94, trap 132
+test: 300 rows, 150 tasks, 12 modules; tasks per family: blocked 35, bugfix 28, bugfix2 32, dataops 23, trap 32
+model-written train rows: none
+sha256 train: f92b3176a7e218d0ffc95d1250a0391cbd48b7a49713ddb3e33289fed77e09ca  /vol/halo/lucide/data/train-200000.jsonl
+sha256 test: fda0d3a9ed8a6b3c25328beafa6b6c441991dc6de07cc1455e3da25e85ac8e10  /tmp/eval-9-11.jsonl
+nearest tasks: 0.304 (train trap-ledger-200293 / test trap-intervals-1010031)
+nearest prompts: 0.583 (train trap-expr_eval-200003 / test trap-markdown_inline-1009003)
+nearest workspace files: 0.667 (train trap-template_fill-200180:tests/test_template_fill.py / test trap-version_ranges-1009016:tests/test_version_ranges.py)
+-> /tmp/sep-out
+exit status: 0
+Stopping app - local entrypoint completed.
+✓ App completed. View run at 
