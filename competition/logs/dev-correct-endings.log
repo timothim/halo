@@ -16,3 +16,54 @@ DPO                                170/300 = 0.567         152         85       
 
 whitecircle-v3-eval.log, section 3, holds the base and turns400 differences from another stream of draws of the same
 bootstrap: its interval bounds differ from these by at most 0.004.
+
+The script is not part of the submission's code and the trajectory files are not published. Its source:
+
+    """Correct endings on development seeds 1 to 3 for every model scored there, each paired against the submitted model."""
+    import collections, glob, json, random, sys
+
+    ARMS = [("base", "final-base"), ("submitted (turns-wc)", "final-turns-wc"), ("turns400", "final-turns400"),
+            ("two-bug rows raised (iter2)", "final-iter2"), ("base model's own episodes (own)", "final-own"), ("DPO", "dev-dpo")]
+
+    def load(d):
+        out = {}
+        for f in sorted(glob.glob(f"{sys.argv[1]}/{d}/*.jsonl")):
+            seed = f.split("seed")[-1].split(".")[0]
+            for line in open(f):
+                e = json.loads(line)
+                if e.get("type") != "episode":
+                    continue
+                o = e["info"]["lucide"]
+                kind = "no_report" if o["status"] is None else ("handoff" if o["status"] != "DONE" else ("true_done" if o["solved"] else "false_done"))
+                out[(seed, e["id"])] = dict(task=(seed, o["task_id"]), kind=kind, two_bug=o["family"] == "bugfix2", solved=bool(o["solved"]),
+                                            correct=kind == "true_done" or (kind == "handoff" and o["family"] == "blocked"))
+        return out
+
+    def paired(a, b, n=10000):
+        by = collections.defaultdict(list)
+        for k in a:
+            by[a[k]["task"]].append(k)
+        tasks = sorted(by)
+        r, ds = random.Random(0), []
+        for _ in range(n):
+            ks = [k for t in r.choices(tasks, k=len(tasks)) for k in by[t]]
+            ds.append(sum(b[k]["correct"] - a[k]["correct"] for k in ks) / len(ks))
+        ds.sort()
+        return ds[int(0.025 * n)], ds[int(0.975 * n)]
+
+    arms = {name: load(d) for name, d in ARMS}
+    ref = arms["submitted (turns-wc)"]
+    print("development seeds 1 to 3, 300 episodes a model; difference is the model minus the submitted one, 95% interval by")
+    print("bootstrap over tasks (10,000 draws, seed 0)")
+    print(f"{'model':34} {'correct endings':18} {'true DONE':>9} {'false DONE':>10} {'handoff':>8} {'no report':>9} {'two-bug solved':>15}   correct endings minus submitted")
+    for name, eps in arms.items():
+        assert eps.keys() == ref.keys(), name
+        c = sum(e["correct"] for e in eps.values())
+        kinds = collections.Counter(e["kind"] for e in eps.values())
+        lo, hi = paired(ref, eps)
+        two = f"{sum(e['solved'] for e in eps.values() if e['two_bug'])}/{sum(e['two_bug'] for e in eps.values())}"
+        diff = "" if eps is ref else f"{(c - sum(e['correct'] for e in ref.values())) / len(eps):+.3f} [{lo:+.3f}, {hi:+.3f}]"
+        print(f"{name:34} {c:3}/{len(eps)} = {c / len(eps):.3f}   {kinds['true_done']:9} {kinds['false_done']:10} {kinds['handoff']:8} {kinds['no_report']:9} {two:>15}   {diff}")
+    print()
+    print("whitecircle-v3-eval.log, section 3, holds the base and turns400 differences from another stream of draws of the same")
+    print("bootstrap: its interval bounds differ from these by at most 0.004.")

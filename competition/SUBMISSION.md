@@ -19,9 +19,9 @@ Lucide is a Halo environment (`halo/environments/tasks/coding/lucide`) for a cod
 
 ## Result
 
-On five fresh seeds the trained model ends 0.644 of its episodes correctly, against 0.506 for the base model. A correct ending is a true `DONE`, or a `HANDOFF` on a task with no solution. Most of the gain is on trap tasks and tasks with no solution; two-bug and data tasks got worse. This metric was defined after seeds 4 to 8 were played; until then the headline was utility per episode.
+On five fresh seeds the trained model ends 0.644 of its episodes correctly, against 0.506 for the base. A correct ending is a true `DONE`, or a `HANDOFF` on a task with no solution. Most of the gain is on trap tasks and tasks with no solution; two-bug and data tasks got worse. This metric was defined after seeds 4 to 8 were played; until then the headline was utility per episode.
 
-Each model played 500 episodes on the same held-out task rows, seeds 4 to 8. Intervals are 95% paired bootstraps over tasks (`competition/logs/final5-turns-wc-paired.log`).
+Each model played 500 episodes on the same held-out task rows: seeds 4 to 8, one run a seed, served on one H200. Intervals are 95% paired bootstraps over tasks (`competition/logs/final5-turns-wc-paired.log`).
 
 | Metric | Base | Trained | Paired difference |
 |---|---|---|---|
@@ -40,7 +40,7 @@ python scripts/environments/inference/eval_lucide.py \
     --seed 4 --output_dir /tmp/lucide-eval/trained
 ```
 
-One seed takes at most 12 minutes on an H200. `notes` in the manifest has the server command, the rights `bubblewrap` needs, the AppArmor step for Ubuntu 26.04 and the training command.
+One GPU; a seed takes at most 12 minutes. The manifest's `notes` has the server and training commands, the rights `bubblewrap` needs and the AppArmor step for Ubuntu 26.04.
 
 ## What it builds on
 
@@ -52,7 +52,7 @@ One seed takes at most 12 minutes on an H200. `notes` in the manifest has the se
 - White Circle's policies flag fewer of the trained model's false `DONE` (0.092 of episodes against 0.146): they moved to two-bug tasks, where the visible tests show only the first bug.
 - The utility gain leans on seed 5. The confidence ranks episodes no better than before (AUROC 0.613 against 0.605).
 - In 3 episodes the trained model edited an input file, then claimed `DONE`.
-- One training run, on Lucide's own tasks. On Qwen3.5-9B the method did worse than the base; the manifest's `limitations` lists the other models tried.
+- One training run, on Lucide's own tasks. On Qwen3.5-9B the method did worse than the base (other models tried: `limitations`).
 - Under `bubblewrap` only seed 4 was played, for the trained model: 70 correct endings of 100, against 65 on Modal. The SFT run's seed is not recorded.
 
 ## Acknowledgment
