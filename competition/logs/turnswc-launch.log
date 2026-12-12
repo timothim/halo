@@ -1,0 +1,24 @@
+Which seed the submitted SFT run (turnswc-gptoss-sft) trained with. Written on 2026-12-13 from the records below;
+no line of the run's own logs prints a seed (competition/logs/turnswc-recipe-check.log).
+
+1. The launch, as the Claude Code session recorded it at 2026-12-06T00:20:15.082Z (the session is in the project's trajectories):
+LUCIDE_GPU=B200:1 LUCIDE_GPU_TIMEOUT=3300 LUCIDE_GPU_MEMORY_GIB=128 modal run --detach .lucide/rl-modal/gpu_job.py --script .lucide/rl-modal/jobs/sft.sh --run-name turnswc-gptoss-sft --job-env "RECIPE=examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml DATASET=/vol/halo/lucide/data/lucide-stage0-gptoss-turns-tests-wc/train.jsonl OUTPUT=/vol/halo/checkpoints/turnswc-gptoss20b"
+   --job-env sets RECIPE, DATASET and OUTPUT and no EXTRA_ARGS.
+
+2. What the job script (sft.sh, run by gpu_job.py) hands torchrun:
+   read -r -a extra <<<"${EXTRA_ARGS:-}"
+   torchrun --nproc_per_node="$nproc" scripts/training/sft.py "$config" \
+   --output_dir="$OUTPUT" --report_to=none "${resume[@]}" "${extra[@]}"
+   With EXTRA_ARGS unset the overrides are --output_dir and --report_to=none.
+
+3. The recipe the job read, and the published recipe with the same settings, set no seed:
+   examples/sft/gptoss/gptoss-20b-lucide-stage0-lora.yaml: 0 seed or data_seed keys
+   examples/sft/gptoss/gptoss-20b-lucide-turns-tests-wc-lora.yaml: 0 seed or data_seed keys
+
+4. Where Halo takes the seed (git grep -n at this commit):
+   halo/entrypoints/run_setup.py:129:    set_seed(training_config.seed)
+   halo/trainers/loop/dataloaders.py:116:    return args.data_seed if args.data_seed is not None else args.seed
+   No config class under halo/configs/ declares seed: the field and its default, 42, are those of
+   transformers.TrainingArguments (uv.lock: transformers 5.24.1).
+
+Conclusion: the run trained with seed 42, Halo's default. This is read from the launch and the code, not printed by the run.
