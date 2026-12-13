@@ -142,7 +142,7 @@ finetune:
     - "claude code: Claude Fable 5.2 and Claude Opus 5.5 (the reference modules, scenarios and prompts of the task generator that the two models above did not draft)"
   eval_command: "python scripts/environments/inference/eval_lucide.py --training_config examples/grpo/environmental/gptoss/vllm/gptoss-20b-lucide-lora-ep1.yaml --model timothim/lucide-gpt-oss-20b-turns-wc --base_url http://localhost:8000/v1 --sandbox_backend bubblewrap --seed 4 --output_dir /tmp/lucide-eval/trained"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "Generated in process by eval_lucide.py from --seed, on the held-out split (10 reference modules and 4 scenarios that no training task uses). The task rows of every seed we played, the development seeds 1 to 3 and the final seeds 4 to 8, are published apart from the training data in https://huggingface.co/datasets/timothim/lucide-eval-tasks, one split per seed, with their sha256, which notes also lists. competition/logs/separation-eval-seeds-4-8.log and separation-eval-seeds.log check both sets against the 700 training tasks"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/timomith_/status/2132218692410966270"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -169,7 +169,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
